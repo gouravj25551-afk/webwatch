@@ -260,7 +260,7 @@ function PricingSection({ onGetStarted }) {
           <span className="eyebrow">Free</span>
           <div className="price-amount">$0</div>
           <ul><li>1 website</li><li>Email alerts</li><li>5-minute checks</li></ul>
-          <button className="primary pill wide" onClick={onGetStarted}>Start free</button>
+          <button className="primary pill wide" onClick={() => onGetStarted('register')}>Start free</button>
         </RevealCard>
         <RevealCard className="price-card">
           <span className="eyebrow">Pro <span className="badge-soon">Coming soon</span></span>
@@ -344,8 +344,11 @@ function Landing({ onGetStarted, apiOnline }) {
         <nav className="nav-links">
           <a href="#guides">Guides</a>
           <a href="#pricing">Pricing</a>
-          <button type="button" className="text-button" onClick={onGetStarted}>Log in</button>
-          <button type="button" className="primary pill" onClick={onGetStarted}>Start monitoring free</button>
+          <button type="button" className="text-button" onClick={() => onGetStarted('login')}>Log in</button>
+          <button type="button" className="primary pill nav-cta" onClick={() => onGetStarted('register')}>
+            <span className="cta-full">Start monitoring free</span>
+            <span className="cta-short">Start free</span>
+          </button>
         </nav>
       </header>
 
@@ -354,8 +357,9 @@ function Landing({ onGetStarted, apiOnline }) {
         <p className="hero-wordmark"><span className="brand-mark"><WebWatchMark /></span>meet webwatch.</p>
         <h1 className="hero-pitch">Know the second your site goes down.</h1>
         <p className="hero-sub">Checks every 5 minutes, alerts you by email the moment something breaks, and tells you the second it&apos;s back.</p>
-        <button type="button" className="primary pill large" onClick={onGetStarted}>Start monitoring free</button>
+        <button type="button" className="primary pill large" onClick={() => onGetStarted('register')}>Start monitoring free</button>
         <p className="tiny">Free for 1 site · Email alerts · No card required</p>
+        <p className="tiny mobile-login-link">Already have an account? <button type="button" onClick={() => onGetStarted('login')}>Log in</button></p>
         <div className={`hero-preview reveal ${heroVisible ? 'is-visible' : ''}`}><MockBrowser status="up" /></div>
       </section>
 
@@ -371,8 +375,8 @@ function Landing({ onGetStarted, apiOnline }) {
 
 /* ---------- Auth ---------- */
 
-function AuthScreen({ onAuthenticated, onBack, apiOnline, accountEmailsEnabled }) {
-  const [mode, setMode] = useState('register')
+function AuthScreen({ onAuthenticated, onBack, apiOnline, accountEmailsEnabled, initialMode }) {
+  const [mode, setMode] = useState(initialMode || 'register')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -958,6 +962,7 @@ function Dashboard({ user, onLogout, apiOnline }) {
 function App() {
   const [user, setUser] = useState(null)
   const [view, setView] = useState('landing')
+  const [authMode, setAuthMode] = useState('register')
   const [theme, setTheme] = useState(() => localStorage.getItem('webwatch-theme') || 'light')
   const [booting, setBooting] = useState(true)
   const [apiOnline, setApiOnline] = useState(false)
@@ -1040,8 +1045,8 @@ function App() {
       {user
         ? <Dashboard user={user} onLogout={logout} apiOnline={apiOnline} />
         : view === 'landing'
-          ? <Landing onGetStarted={() => setView('auth')} apiOnline={apiOnline} />
-          : <AuthScreen onAuthenticated={setUser} onBack={() => setView('landing')} apiOnline={apiOnline} accountEmailsEnabled={capabilities.accountEmails} />}
+          ? <Landing onGetStarted={(mode) => { setAuthMode(mode || 'register'); setView('auth') }} apiOnline={apiOnline} />
+          : <AuthScreen onAuthenticated={setUser} onBack={() => setView('landing')} apiOnline={apiOnline} accountEmailsEnabled={capabilities.accountEmails} initialMode={authMode} />}
     </div>
   )
 }
