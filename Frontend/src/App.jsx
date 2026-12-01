@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
+import { DEMO_STEPS, FEATURES, FAQS, GUIDE_TEASERS } from './content/landing'
 
 function cookieValue(name) {
   return document.cookie.split('; ').find((value) => value.startsWith(`${name}=`))?.slice(name.length + 1) || ''
@@ -61,9 +62,9 @@ function useReveal() {
   return [ref, visible]
 }
 
-function RevealCard({ children, className = '', as: Tag = 'div' }) {
+function RevealCard({ children, className = '', as: Tag = 'div', ...rest }) {
   const [ref, visible] = useReveal()
-  return <Tag ref={ref} className={`reveal ${visible ? 'is-visible' : ''} ${className}`}>{children}</Tag>
+  return <Tag ref={ref} className={`reveal ${visible ? 'is-visible' : ''} ${className}`} {...rest}>{children}</Tag>
 }
 
 function ThemeRope({ theme, onToggle }) {
@@ -131,12 +132,6 @@ function MockBrowser({ status }) {
     </div>
   )
 }
-
-const DEMO_STEPS = [
-  { status: 'up', title: 'All checks passing', caption: 'WebWatch pings yourwebsite.com every five minutes. Right now everything looks healthy.' },
-  { status: 'down', title: 'A check fails three times', caption: 'After three failed attempts in a row, WebWatch calls it downtime and emails you immediately.' },
-  { status: 'recovered', title: 'Back online', caption: 'The moment the site responds again, WebWatch confirms recovery and closes the incident.' },
-]
 
 function ProductDemo() {
   const [active, setActive] = useState(0)
@@ -219,16 +214,6 @@ function LiveCheck() {
   )
 }
 
-const FEATURES = [
-  { title: '5, 10, or 15-minute checks', desc: 'Pick how often WebWatch checks each website.' },
-  { title: '3 retries before alerting', desc: 'No false alarms from one flaky request.' },
-  { title: 'Email alerts', desc: 'Instant notice the moment something breaks, and when it recovers.' },
-  { title: 'Slack alerts', desc: 'Send alerts straight to a channel.', badge: 'Coming soon' },
-  { title: 'Incident history', desc: 'See every downtime, start to resolution.' },
-  { title: 'Uptime %', desc: '30-day uptime at a glance for every website.' },
-  { title: 'Response-time chart', desc: 'Spot slow creep before it becomes an outage.' },
-]
-
 function FeatureGrid() {
   return (
     <section className="features-section">
@@ -274,21 +259,6 @@ function PricingSection({ onGetStarted }) {
   )
 }
 
-const GUIDES = [
-  { title: 'How uptime checks work', desc: 'WebWatch requests each URL on a schedule and records status code, response time, and errors.' },
-  { title: 'Setting up email alerts', desc: 'Confirm an alert address once, then get notified the moment a check fails three times in a row.' },
-  { title: 'Understanding incidents', desc: 'An incident opens on the first confirmed failure and closes the moment the site responds again.' },
-  { title: 'SSRF protection, explained', desc: 'WebWatch blocks checks aimed at private, local, or internal network addresses.' },
-]
-
-const FAQS = [
-  { q: 'Is it really free?', a: 'Yes — monitoring one website with 5-minute checks and email alerts is free, no card required.' },
-  { q: 'How fast are alerts?', a: 'WebWatch retries a failing check up to three times, then emails you within the current check cycle.' },
-  { q: 'Can I monitor an API, not just a website?', a: 'Yes. Any public HTTP or HTTPS endpoint that returns a 2xx–3xx response works.' },
-  { q: 'What happens after three failed checks?', a: 'WebWatch opens an incident, emails you, and keeps checking until the website responds again.' },
-  { q: 'Is my data private?', a: 'Only you can see your monitors. WebWatch never shares monitored URLs or results.' },
-]
-
 function GuidesAndFaq() {
   return (
     <section className="guides-faq-section" id="guides">
@@ -296,13 +266,14 @@ function GuidesAndFaq() {
         <span className="eyebrow">Guides</span>
         <h2>How it works.</h2>
         <div className="guides-list">
-          {GUIDES.map((guide) => (
-            <RevealCard key={guide.title} className="guide-card">
+          {GUIDE_TEASERS.map((guide) => (
+            <RevealCard key={guide.slug} as="a" className="guide-card" href={`/guides/${guide.slug}/`}>
               <h3>{guide.title}</h3>
               <p>{guide.desc}</p>
             </RevealCard>
           ))}
         </div>
+        <a className="view-all-link" href="/guides/">View all guides →</a>
       </div>
       <div className="faq-col">
         <span className="eyebrow">FAQ</span>
@@ -325,6 +296,9 @@ function LandingFooter() {
     <footer className="landing-footer">
       <div className="brand small"><span className="brand-mark"><WebWatchMark /></span><span>webwatch</span></div>
       <nav>
+        <a href="/guides/">Guides</a>
+        <a href="/tools/website-down-checker/">Down checker</a>
+        <a href="/tools/uptime-calculator/">Uptime calculator</a>
         <a href="/privacy">Privacy</a>
         <a href="/terms">Service terms</a>
         <a href="https://github.com/gouravj25551-afk/webwatch" target="_blank" rel="noreferrer">GitHub</a>
@@ -352,6 +326,7 @@ function Landing({ onGetStarted, apiOnline }) {
         </nav>
       </header>
 
+      <main>
       <section className="hero" ref={heroRef}>
         <span className={`api-pill hero-pill ${apiOnline ? 'online' : 'offline'}`}><i />{apiOnline ? 'All systems normal' : 'API offline'}</span>
         <p className="hero-wordmark"><span className="brand-mark"><WebWatchMark /></span>meet webwatch.</p>
@@ -368,6 +343,7 @@ function Landing({ onGetStarted, apiOnline }) {
       <FeatureGrid />
       <PricingSection onGetStarted={onGetStarted} />
       <GuidesAndFaq />
+      </main>
       <LandingFooter />
     </div>
   )

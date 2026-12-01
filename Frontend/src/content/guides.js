@@ -1,0 +1,343 @@
+// Full-length guide articles, pre-rendered as static pages under /guides/<slug>.
+// Every claim about WebWatch here must match the real product — no invented
+// features, stats, or guarantees.
+
+export const GUIDES = [
+  {
+    slug: 'what-is-uptime-monitoring',
+    title: 'What Is Uptime Monitoring? A Plain-English Guide',
+    description: 'Uptime monitoring explained: what it checks, how often, and why even small sites benefit from it. Includes how WebWatch does it.',
+    datePublished: '2026-12-01',
+    readingTime: '7 min read',
+    html: `
+<p>Uptime monitoring is the practice of automatically and repeatedly checking whether a website, API, or service is reachable and responding correctly — so that you find out about an outage from a robot, not from an angry customer email.</p>
+
+<h2>What "uptime" actually measures</h2>
+<p>At its core, an uptime check is simple: a program sends an HTTP request to a URL and looks at what comes back. If the response arrives within a reasonable time and the status code says success (anything in the 200–399 range), the check passes. If the request times out, the connection fails outright, or the server replies with an error status (400s or 500s), the check fails.</p>
+<p>"Uptime" is then just the percentage of checks that passed over a given period — usually expressed as a number like 99.9%. A single failed check doesn't necessarily mean your site is "down" in any meaningful sense; a good monitor distinguishes between a one-off blip and a sustained outage before it decides to alert anyone.</p>
+
+<h2>Why checks run on a schedule, not just once</h2>
+<p>A website can be up at 2:00pm and down at 2:05pm. Servers crash, deployments go wrong, databases run out of connections, SSL certificates expire, DNS records get misconfigured — all without warning. The only way to catch these problems quickly is to check repeatedly, on a fixed interval, from somewhere other than the server itself (if the server is down, it obviously can't monitor itself).</p>
+<p>WebWatch checks each monitored site every 5, 10, or 15 minutes, depending on what you choose per monitor. Shorter intervals catch problems sooner but mean more requests hitting your server; for most personal sites and small projects, 5 minutes is a good default.</p>
+
+<h2>Why one failed check usually isn't an outage</h2>
+<p>Networks are noisy. A single request can fail because of a transient blip between the monitor and your server, not because your server is actually broken. If a monitoring tool emails you on every single failed request, you'll quickly start ignoring its alerts — which defeats the purpose.</p>
+<p>This is why WebWatch retries a failing check up to three times before it calls it downtime. Only after three consecutive failures does it open an incident and send an email. This cuts down on false alarms dramatically while still catching real outages within a few minutes.</p>
+
+<h2>What good uptime monitoring tells you</h2>
+<ul>
+<li><strong>Is it up right now?</strong> A simple yes/no, refreshed every few minutes.</li>
+<li><strong>How fast is it responding?</strong> Response time, tracked over time, so you can spot a site getting slower before it goes down entirely.</li>
+<li><strong>What's the uptime percentage?</strong> A rolling 30-day uptime number, so you have evidence (for yourself, or for anyone asking) of how reliable the service actually is.</li>
+<li><strong>When did it go down, and for how long?</strong> Incident history — a timestamped record of every outage, when it started, and when it resolved.</li>
+<li><strong>Did someone find out in time?</strong> Alerting — getting a notification fast enough that you can respond before most users notice.</li>
+</ul>
+
+<h2>Who needs this</h2>
+<p>Uptime monitoring isn't just for large companies with dedicated ops teams. A solo developer with one side project, a freelancer whose portfolio needs to be reachable when a client clicks a link, or a small business with a single webshop all have the same basic need: knowing about downtime before someone else tells you about it.</p>
+<p>It's also useful for APIs, not just browser-facing websites — anything that returns an HTTP response can be checked the same way.</p>
+
+<h2>How WebWatch fits in</h2>
+<p>WebWatch is a small, focused uptime monitor: add a URL, pick a check interval, and get an email the moment something goes wrong and again the moment it recovers. The free plan covers one website with 5-minute checks and email alerts — no credit card required. You can try a single check right now, without an account, using the <a href="/tools/website-down-checker">website down checker</a> tool.</p>
+
+<h3>Frequently asked questions</h3>
+<p><strong>Is 5-minute monitoring enough?</strong> For most personal and small-business sites, yes — it catches an outage within minutes rather than hours. High-traffic or revenue-critical services sometimes want 1-minute checks, but that's a different tier of monitoring than most small projects need.</p>
+<p><strong>Does uptime monitoring prevent downtime?</strong> No — it tells you about downtime quickly so you can fix it faster. Prevention is a separate concern (good infrastructure, backups, testing).</p>
+<p><strong>What's the difference between uptime monitoring and performance monitoring (APM)?</strong> Uptime monitoring answers "is it reachable, and how fast did it respond to one request?" APM tools go much deeper — tracing individual requests through your application code, database queries, and so on. Most small projects only need the former.</p>
+`,
+  },
+  {
+    slug: 'how-to-check-if-a-website-is-down',
+    title: 'How to Check If a Website Is Down (Right Now)',
+    description: 'Step-by-step ways to tell if a website is actually down for everyone, or just not loading for you — plus how to get notified automatically next time.',
+    datePublished: '2026-12-01',
+    readingTime: '6 min read',
+    html: `
+<p>A site won't load. Before you panic — or blame your own internet — here's how to actually figure out whether a website is down for everyone, or just being difficult for you.</p>
+
+<h2>1. Try a different network</h2>
+<p>Switch from Wi-Fi to mobile data, or vice versa. If the site loads fine on one network and not the other, the problem is almost certainly on your end — your router, your ISP, or a local DNS issue — not the website itself.</p>
+
+<h2>2. Hard-refresh and clear the cache</h2>
+<p>Browsers aggressively cache pages and DNS lookups. A hard refresh (Ctrl/Cmd + Shift + R) bypasses the page cache. If that doesn't help, try the site in a private/incognito window, which starts with a clean cache and no extensions that might be interfering.</p>
+
+<h2>3. Run a one-off check from a server, not your own device</h2>
+<p>The most reliable way to separate "down for me" from "down for everyone" is to check from a machine that isn't yours. A server-side check hits the site directly over the internet, with no local DNS cache, browser extension, or VPN in the way.</p>
+<p>WebWatch's free <a href="/tools/website-down-checker">website down checker</a> does exactly this: paste in a URL and it makes a real HTTP request from WebWatch's own infrastructure, then shows you the actual status code and response time. No account needed for a one-time check.</p>
+
+<h2>4. Read the error message carefully</h2>
+<p>Browsers and servers usually tell you something useful if you look:</p>
+<ul>
+<li><strong>"This site can't be reached" / DNS_PROBE_FINISHED</strong> — a DNS problem. The domain isn't resolving to an IP address at all.</li>
+<li><strong>A blank page that hangs, then times out</strong> — the server likely isn't responding; it could genuinely be down, or a firewall is silently dropping the connection.</li>
+<li><strong>502 Bad Gateway / 503 Service Unavailable / 504 Gateway Timeout</strong> — the server (or a proxy in front of it) is up, but something behind it is failing. See our <a href="/guides/5xx-server-errors-explained">guide to 5xx errors</a> for what each one means.</li>
+<li><strong>A certificate warning</strong> — the server is reachable, but its SSL/TLS certificate is expired, mismatched, or untrusted. This isn't the same as "down," but it will block most visitors just the same.</li>
+</ul>
+
+<h2>5. Check a third-party "is it down" site</h2>
+<p>Independent status checkers that ping a URl from multiple global locations are useful for ruling out a regional outage or an ISP-level block, and for confirming other people are seeing the same problem — useful context before you escalate the issue.</p>
+
+<h2>6. Stop checking manually — get notified automatically</h2>
+<p>Manually checking a site every time you're worried doesn't scale, and it guarantees you'll find out about real outages late — usually from a user complaint. The fix is a monitor that checks on a fixed schedule and emails you the moment something actually breaks.</p>
+<p>WebWatch checks your site every 5, 10, or 15 minutes, retries a failing check up to three times to rule out a one-off blip, and only then sends an email — see our guide on <a href="/guides/website-down-alerts-by-email">how down alerts work</a>. The free plan covers one site with email alerts, no card required.</p>
+
+<h3>Frequently asked questions</h3>
+<p><strong>My site loads for me but my friend says it's down. What's going on?</strong> This usually points to DNS propagation (if you just changed name servers or an A record), a CDN edge location having an issue, or a regional network problem between your friend and the server. A server-side check from a third location — like WebWatch's down checker — helps confirm which it is.</p>
+<p><strong>How do I tell if it's my server or my CDN/proxy (e.g. Cloudflare)?</strong> Check the error page style. A generic browser error usually means the request never reached any server at all (DNS or network issue). An error page branded by your CDN or reverse proxy (with a specific error code like 502 or 504) means the edge is up but your origin server behind it isn't responding correctly.</p>
+<p><strong>Is a slow site the same as a down site?</strong> No. A site that eventually loads, just slowly, is a performance problem, not an outage — see our <a href="/guides/why-is-my-website-slow">guide to response time basics</a>.</p>
+`,
+  },
+  {
+    slug: 'free-website-uptime-monitor',
+    title: 'Free Website Uptime Monitor: What to Look For (and What WebWatch Offers)',
+    description: 'What a genuinely useful free uptime monitor needs to include, the trade-offs free plans usually make, and exactly what is (and isn\'t) in WebWatch\'s free tier.',
+    datePublished: '2026-12-01',
+    readingTime: '6 min read',
+    html: `
+<p>"Free uptime monitor" is a crowded search term, and a lot of what shows up is either a trial that expires, a plan so limited it's barely usable, or a lead-gen page for an enterprise sales team. Here's what to actually look for, and where WebWatch's free plan lands.</p>
+
+<h2>What a free plan needs to be worth using</h2>
+<ul>
+<li><strong>Real check intervals, not just hourly.</strong> A monitor that only checks once an hour can miss an entire short outage. Look for at least 5-minute checks.</li>
+<li><strong>Actual alerting, not just a dashboard you have to remember to look at.</strong> If you have to log in to find out something is wrong, it's not monitoring — it's a status page you check manually. Email alerts are the minimum useful bar.</li>
+<li><strong>No surprise expiry.</strong> A "free trial" that quietly becomes a paid plan (or stops monitoring) after 14 days isn't really free — check whether the free tier is a permanent plan or a trial in disguise.</li>
+<li><strong>Enough history to matter.</strong> A monitor that only shows the current status, with no record of past incidents or response times, makes it hard to tell a one-off blip from a pattern.</li>
+</ul>
+
+<h2>What free plans reasonably limit</h2>
+<p>No uptime monitor can offer unlimited everything for free — checking a URL every few minutes, forever, costs real infrastructure. It's reasonable for a free tier to limit:</p>
+<ul>
+<li>The number of monitored sites (often one).</li>
+<li>Alert channels (email only, with SMS or Slack reserved for paid tiers).</li>
+<li>Check frequency (5 minutes instead of 1 minute).</li>
+<li>How long history is retained.</li>
+</ul>
+<p>The question isn't whether a free plan has limits — it's whether those limits still leave you with something genuinely useful for a small project.</p>
+
+<h2>What WebWatch's free plan actually includes</h2>
+<p>WebWatch's free tier is one monitored website, with:</p>
+<ul>
+<li>Checks every 5, 10, or 15 minutes — you choose the interval, even on the free plan.</li>
+<li>Three retries before an outage is confirmed, to cut down on false alarms.</li>
+<li>Email alerts the moment a check fails three times in a row, and again when it recovers.</li>
+<li>30-day uptime percentage, incident history, and a response-time chart.</li>
+<li>No credit card required to sign up.</li>
+</ul>
+<p>A second tier — multiple websites and Slack alerts for $1/site/month — is planned but not yet live; right now, billing is off and the free plan is all there is. If you only need to watch one site, that's not a limitation, it's the whole product.</p>
+
+<h2>Try it without even creating an account</h2>
+<p>If you just want to know whether a specific URL is up right now, you don't need to sign up for anything — the <a href="/tools/website-down-checker">website down checker</a> runs a single check instantly and shows the result.</p>
+
+<h3>Frequently asked questions</h3>
+<p><strong>Is WebWatch's free plan actually free forever, or a trial?</strong> It's a permanent free plan: one website, 5-minute checks, and email alerts, with no expiry and no card required.</p>
+<p><strong>What happens if I need to monitor more than one site?</strong> Right now, the free plan covers one website. A paid plan for additional sites and Slack alerts is planned but not yet available — billing is currently disabled while that's being built.</p>
+<p><strong>Does the free plan include SMS or phone call alerts?</strong> No — email is the only alert channel right now. Slack alerts are planned for a future paid tier.</p>
+`,
+  },
+  {
+    slug: 'what-does-99-9-percent-uptime-mean',
+    title: 'What Does 99.9% Uptime Actually Mean?',
+    description: 'How uptime percentages translate into real downtime minutes per day, week, month and year — with a free calculator to check any percentage.',
+    datePublished: '2026-12-01',
+    readingTime: '5 min read',
+    html: `
+<p>Uptime percentages look reassuring — 99%, 99.9%, 99.99% — but they're easy to misjudge. The gap between 99% and 99.9% sounds tiny. In practice, it's the difference between a service that's down for hours a month and one that's down for minutes a year.</p>
+
+<h2>The math behind the percentage</h2>
+<p>An uptime percentage is just: (time the service was available) ÷ (total time in the period) × 100. Flip it around, and you get allowed downtime — the maximum time a service can be unavailable while still hitting that percentage over a given period.</p>
+
+<h2>What common uptime figures mean, in real time</h2>
+<table>
+<tr><th>Uptime</th><th>Downtime per day</th><th>Downtime per month</th><th>Downtime per year</th></tr>
+<tr><td>99%</td><td>~14.4 minutes</td><td>~7.3 hours</td><td>~3.65 days</td></tr>
+<tr><td>99.5%</td><td>~7.2 minutes</td><td>~3.6 hours</td><td>~1.83 days</td></tr>
+<tr><td>99.9%</td><td>~1.44 minutes</td><td>~43.8 minutes</td><td>~8.76 hours</td></tr>
+<tr><td>99.95%</td><td>~43 seconds</td><td>~21.9 minutes</td><td>~4.38 hours</td></tr>
+<tr><td>99.99%</td><td>~8.6 seconds</td><td>~4.4 minutes</td><td>~52.6 minutes</td></tr>
+</table>
+<p>These are approximate — exact figures depend on the number of days in the month in question. For an exact number for any percentage, use the <a href="/tools/uptime-calculator">uptime calculator</a>.</p>
+
+<h2>Why the gap between 99% and 99.9% matters so much</h2>
+<p>Going from 99% to 99.9% isn't a 0.9% improvement — it's a 10x reduction in allowed downtime (from about 7.3 hours a month to about 44 minutes). Going from 99.9% to 99.99% is another 10x reduction, down to about 4.4 minutes a month. Each additional "nine" costs roughly an order of magnitude more effort in redundancy, failover, and operational discipline to achieve — which is why vendors often charge more for higher SLA tiers.</p>
+
+<h2>What uptime percentage actually requires</h2>
+<p>Getting to 99% uptime mostly just requires avoiding careless mistakes — don't take the server down for maintenance during business hours, keep an eye on disk space and memory. Getting to 99.9% usually requires some redundancy (a second server, automated restarts, monitoring with fast alerts so a human responds quickly). Getting to 99.99% or beyond typically requires multi-region failover, extensive automation, and a team on call — the kind of infrastructure investment that only makes sense for large-scale, revenue-critical services.</p>
+<p>For most personal sites and small projects, 99% to 99.9% is a realistic and respectable target — the goal isn't a perfect number, it's catching problems fast enough that downtime stays measured in minutes, not hours.</p>
+
+<h2>How to measure your own uptime</h2>
+<p>You can't know your real uptime percentage without monitoring — guessing based on how often you personally notice problems will always undercount, since most outages happen while you're not looking. WebWatch tracks a rolling 30-day uptime percentage for each monitored site automatically, calculated from actual check results, not estimates.</p>
+
+<h3>Frequently asked questions</h3>
+<p><strong>Is 99.9% uptime good for a small website?</strong> Yes — for a personal site, blog, or small project, 99.9% (under an hour of downtime a month) is a solid, achievable target.</p>
+<p><strong>Do uptime percentages usually include planned maintenance?</strong> It depends on the provider's definition. Some SLAs exclude scheduled maintenance windows from the downtime calculation; WebWatch's uptime percentage is based purely on actual check results, with no exclusions.</p>
+<p><strong>How is uptime percentage calculated over a rolling window vs. a calendar month?</strong> A rolling window (like "last 30 days") always reflects the most recent period, updating daily. A calendar-month figure resets on the 1st. Both are valid; rolling windows tend to be more useful for spotting recent trends.</p>
+`,
+  },
+  {
+    slug: 'how-to-monitor-an-api-endpoint',
+    title: 'How to Monitor an API Endpoint for Uptime',
+    description: 'Monitoring a JSON or REST API is almost the same as monitoring a website — here\'s what\'s different, what to watch for, and how to set it up.',
+    datePublished: '2026-12-01',
+    readingTime: '6 min read',
+    html: `
+<p>Monitoring an API endpoint works almost identically to monitoring a regular website — both are just HTTP requests — but there are a few extra things worth knowing before you set it up.</p>
+
+<h2>The core idea is the same</h2>
+<p>An uptime monitor doesn't care whether the URL it's checking renders HTML for a browser or returns JSON for a client application. In both cases, it sends a request and evaluates the response: did it arrive, how long did it take, and what status code came back? Any public HTTP or HTTPS endpoint that returns a 2xx–3xx response on success can be monitored the same way as a website.</p>
+
+<h2>What's different about monitoring an API</h2>
+<ul>
+<li><strong>Authentication.</strong> Many APIs require an API key, bearer token, or session to return anything other than a 401/403. A basic uptime check hits the URL without credentials, so for authenticated endpoints you typically monitor a public health-check route instead (see below) rather than the authenticated business endpoints themselves.</li>
+<li><strong>Method and body.</strong> Most monitoring tools, including WebWatch, check via a simple GET request. If your API's meaningful behavior only happens on POST/PUT with a specific body, a basic uptime check won't exercise that — it tells you the server is reachable, not that every endpoint behaves correctly.</li>
+<li><strong>What counts as "success."</strong> Some APIs return a 200 status code even when the request logically failed (an error wrapped in a JSON body, like <code>&#123;"success": false&#125;</code>) rather than using proper HTTP status codes. If that's how your API is designed, a plain status-code check won't catch a logical failure — only a connectivity one.</li>
+</ul>
+
+<h2>The standard pattern: a dedicated health-check endpoint</h2>
+<p>The most common and reliable approach is to add a small, unauthenticated route — often <code>/health</code> or <code>/status</code> — that does a lightweight check of the things that actually matter (can it reach the database? is a required external service reachable?) and returns a simple 200 on success or a 5xx on failure. This gives your uptime monitor one clean URL to watch, without needing credentials, and lets you encode real health logic server-side rather than relying on the monitor to guess.</p>
+<p>WebWatch itself uses exactly this pattern: it exposes a public <code>/health</code> endpoint and a <code>/api/health/ready</code> readiness endpoint that checks the database and confirms the background scheduler has run recently, returning a 503 if either looks stale.</p>
+
+<h2>Setting it up</h2>
+<ol>
+<li>Pick (or build) a public, unauthenticated URL that reflects real health — ideally your dedicated health-check route.</li>
+<li>Add it as a monitor, choosing a check interval (5, 10, or 15 minutes).</li>
+<li>Set an alert email, and decide whether you want to be notified on both downtime and recovery.</li>
+<li>Let it run — you'll get an email the moment three consecutive checks fail, and another when it recovers.</li>
+</ol>
+<p>You can test a single endpoint right now with the <a href="/tools/website-down-checker">website down checker</a> — it works the same way for an API URL as it does for a homepage.</p>
+
+<h2>What API monitoring won't catch</h2>
+<p>A basic uptime check confirms reachability and response time, not correctness. It won't catch a bug that returns a 200 with the wrong data, a slow database query that only shows up under real traffic, or a regression in a specific authenticated endpoint. For that kind of coverage, you'd want integration tests or application performance monitoring (APM) — uptime monitoring is the first, cheapest layer, not the only one.</p>
+
+<h3>Frequently asked questions</h3>
+<p><strong>Can WebWatch send a POST request or custom headers to check my API?</strong> WebWatch's checks are plain GET requests against a public URL — the same mechanism used for websites. For endpoints that need a specific method, headers, or body, a public health-check route (GET, no auth) is the recommended way to expose monitorable status.</p>
+<p><strong>Will monitoring my API trigger rate limits?</strong> A check every 5 minutes is a tiny, fixed load — far below typical rate limits — but if your health-check route shares a rate limiter with your real API traffic, it's worth excluding it or giving it its own generous allowance.</p>
+<p><strong>Should I monitor every endpoint separately?</strong> Usually no. One well-designed health-check endpoint that reflects overall system health is more useful and far less noisy than monitoring dozens of individual routes.</p>
+`,
+  },
+  {
+    slug: 'website-down-alerts-by-email',
+    title: 'Website Down Alerts by Email: How They Should Work',
+    description: 'What makes a downtime alert useful instead of annoying: avoiding false alarms, what a good alert email should contain, and how WebWatch decides when to send one.',
+    datePublished: '2026-12-01',
+    readingTime: '6 min read',
+    html: `
+<p>An email alert is only useful if you can trust it. If a monitor cries wolf over every network blip, you'll start ignoring it — and then miss the one alert that actually mattered. Here's what separates a good downtime alert system from a noisy one.</p>
+
+<h2>The problem with alerting on the first failed check</h2>
+<p>A single failed HTTP request doesn't necessarily mean your server is down. It can mean a packet got dropped somewhere between the monitor and your server, a load balancer briefly rejected one connection during a deploy, or the monitor itself hit a timeout for reasons that have nothing to do with your site. If an alert fires on every one of these, most of your "downtime" emails will be false alarms, and you'll learn to skim past them — right up until the day one of them is real.</p>
+
+<h2>Retries before alerting</h2>
+<p>The standard fix is to retry before declaring an outage. WebWatch checks a URL, and if that check fails, retries up to three times in total before it concludes the site is actually down and sends an email. This filters out one-off network noise while still catching a real outage within the same check cycle — typically within a few minutes of it starting.</p>
+
+<h2>What a useful downtime alert email should contain</h2>
+<ul>
+<li><strong>What went wrong</strong> — the HTTP status code, or the specific error (timeout, connection refused, DNS failure).</li>
+<li><strong>When it started</strong> — the incident start time, not just "now."</li>
+<li><strong>Which site</strong> — obvious in a single-site context, but essential once you're watching more than one.</li>
+<li><strong>A matching recovery email</strong> — so you know when it's actually fixed, not just that it broke.</li>
+</ul>
+<p>An alert that just says "something is wrong" without any of that context forces you to go check manually anyway, which defeats half the point of automated monitoring.</p>
+
+<h2>Recovery alerts matter as much as downtime alerts</h2>
+<p>It's easy to focus entirely on the "it's down" email and forget the other half: knowing when it's back. Without a recovery alert, you either have to keep refreshing the dashboard yourself, or you just assume it fixed itself and never actually confirm it. A matching "it's back up" email closes the loop and gives you a clean incident duration — start time to resolution.</p>
+
+<h2>How WebWatch handles this</h2>
+<p>WebWatch retries a failing check up to three times before opening an incident, then emails the account's confirmed alert address the moment that incident opens, and again the moment the site responds normally and the incident resolves. You can choose, per monitor, whether to be notified on downtime, recovery, or both. Alert addresses go through a one-time confirmation step before any alerts are sent to them, so alerts can't be silently redirected to an address you don't control.</p>
+<p>Every incident — and every alert sent for it, with its delivery status — is kept in the incident history for that monitor, so you have a record to refer back to, not just a one-time email you might have deleted.</p>
+
+<h3>Frequently asked questions</h3>
+<p><strong>Why didn't I get an alert for a 10-second blip?</strong> That's by design — WebWatch retries before declaring downtime, specifically to avoid alerting on brief, self-resolving blips. If an outage resolves within the retry window, no incident is opened.</p>
+<p><strong>Can I turn off recovery alerts and only get downtime alerts?</strong> Yes — alert preferences (downtime, recovery, or both) are set per monitor.</p>
+<p><strong>What if my alert email address is wrong or I stop checking it?</strong> WebWatch requires a one-time confirmation link before sending alerts to a given address, specifically so alerts don't silently go to an address no one is reading without at least one deliberate confirmation step.</p>
+`,
+  },
+  {
+    slug: '5xx-server-errors-explained',
+    title: '5xx Server Errors Explained: 500, 502, 503, and 504',
+    description: 'What each common 5xx status code actually means, whose infrastructure is responsible, and how to start debugging it.',
+    datePublished: '2026-12-01',
+    readingTime: '7 min read',
+    html: `
+<p>Any HTTP status code starting with 5 means the server acknowledges something went wrong on its end — as opposed to 4xx codes, which mean the client (you, or your request) did something the server didn't like. Here's what each common one actually means.</p>
+
+<h2>500 Internal Server Error</h2>
+<p>The catch-all. Something inside the application threw an unhandled exception — an unexpected null value, a database query that failed, a bug in the code path that request happened to hit. A 500 tells you almost nothing specific; it just means "the server tried to handle this and crashed while doing it."</p>
+<p><strong>Where to look:</strong> Application logs, right around the timestamp of the error. Most frameworks log a stack trace for unhandled exceptions — that's almost always where the real answer is.</p>
+
+<h2>502 Bad Gateway</h2>
+<p>A 502 means a server acting as a gateway or proxy (a load balancer, reverse proxy, or CDN) received an invalid or malformed response from the upstream server it was trying to talk to. In plain terms: the front door is open, but whoever's supposed to answer behind it said something nonsensical, or didn't speak the expected protocol at all.</p>
+<p><strong>Common causes:</strong> The application server crashed or isn't running at all (so the proxy gets nothing coherent back), a misconfigured proxy pointing at the wrong port or address, or the backend closing the connection mid-response.</p>
+<p><strong>Where to look:</strong> Is the application process actually running? Check the proxy's own error logs (nginx, Cloudflare, your load balancer) — they usually log exactly which upstream failed and why.</p>
+
+<h2>503 Service Unavailable</h2>
+<p>A 503 means the server is up and able to respond, but is deliberately refusing to handle the request right now — usually because it's overloaded, in maintenance mode, or a dependency it needs (like a database) is temporarily unreachable. Unlike a 500 or 502, a 503 is often intentional: many frameworks and load balancers return it on purpose when they know they can't serve a good response.</p>
+<p><strong>Common causes:</strong> Scheduled maintenance mode, a connection pool exhausted under load, auto-scaling not keeping up with a traffic spike, or a health check failing and a load balancer correctly taking an unhealthy instance out of rotation.</p>
+<p><strong>Where to look:</strong> Resource metrics (CPU, memory, connection counts) around the time of the error, and whether maintenance mode was accidentally left on.</p>
+
+<h2>504 Gateway Timeout</h2>
+<p>A 504 means a proxy or gateway sent a request to an upstream server and simply never got a response back in time — it gave up waiting. This is different from a 502 (which means a response came back, just an invalid one); a 504 means no response came back at all within the allowed time.</p>
+<p><strong>Common causes:</strong> A slow database query, an external API call that's hanging, or a backend that's simply overloaded and too busy to respond before the proxy's timeout elapses.</p>
+<p><strong>Where to look:</strong> Slow query logs, and whether a downstream service your app depends on is itself slow or unresponsive.</p>
+
+<h2>Quick reference</h2>
+<table>
+<tr><th>Code</th><th>Means</th><th>Likely cause</th></tr>
+<tr><td>500</td><td>Unhandled error in the app itself</td><td>A bug, an unexpected input, a crash</td></tr>
+<tr><td>502</td><td>Proxy got an invalid response from upstream</td><td>App server down or misconfigured proxy</td></tr>
+<tr><td>503</td><td>Server deliberately refusing the request</td><td>Overload, maintenance mode, dependency down</td></tr>
+<tr><td>504</td><td>Proxy got no response in time</td><td>A slow or hung backend request</td></tr>
+</table>
+
+<h2>Why it's worth knowing which one you're getting</h2>
+<p>The specific code tells you where to start looking, which can save a lot of debugging time: a 502 points you at the connection between your proxy and your app, a 504 points you at something slow downstream, and a 503 points you at capacity or deliberate unavailability. An uptime monitor that reports the exact status code — not just "down" — turns an alert into a useful starting clue instead of just a worried notification.</p>
+
+<h3>Frequently asked questions</h3>
+<p><strong>Does WebWatch tell me which status code caused an outage?</strong> Yes — each check records the HTTP status code (or the specific connection error if no response came back at all), visible on the monitor's history.</p>
+<p><strong>Is a 503 always bad?</strong> Not necessarily — a 503 returned intentionally during planned maintenance is working as designed. A 503 you didn't expect is a real problem worth investigating.</p>
+<p><strong>What's the difference between a 502 and a 504, really?</strong> A 502 means some response came back, but it was invalid or malformed. A 504 means no response came back at all before the proxy gave up waiting. Both point to a problem with the upstream server, just a different flavor of it.</p>
+`,
+  },
+  {
+    slug: 'why-is-my-website-slow',
+    title: 'Why Is My Website Slow? Response Time Basics',
+    description: 'What "response time" actually measures, typical benchmarks, and the most common reasons a site that is technically "up" still feels slow.',
+    datePublished: '2026-12-01',
+    readingTime: '6 min read',
+    html: `
+<p>A website can be "up" — returning a 200 status code, technically reachable — and still be slow enough that it drives visitors away. Uptime and speed are related but separate problems. Here's how to think about response time.</p>
+
+<h2>What response time actually measures</h2>
+<p>In the simplest case — the kind an uptime monitor measures — response time is the time between sending an HTTP request and receiving the first byte of the response back, often called time to first byte (TTFB). It does not include the time a browser then spends downloading images, running JavaScript, or rendering the page — that's a separate, larger measurement usually called page load time.</p>
+<p>TTFB mostly reflects server-side work: how long your application took to receive the request, do whatever processing it needed to do (database queries, template rendering, calls to other services), and start sending a response.</p>
+
+<h2>Rough benchmarks</h2>
+<ul>
+<li><strong>Under 200ms</strong> — feels instant. Typical for a simple static page or a well-cached response.</li>
+<li><strong>200–500ms</strong> — still feels fast for most users. Common for a straightforward server-rendered page with a database query or two.</li>
+<li><strong>500ms–1s</strong> — noticeable but tolerable for most interactions; worth investigating if it's your homepage.</li>
+<li><strong>Over 1 second</strong> — users start to perceive this as "slow." Over 3 seconds, a meaningful share of visitors will leave before the page even finishes loading.</li>
+</ul>
+<p>These are general guidelines, not hard rules — what counts as "slow enough to matter" depends on what the page is and what the user is trying to do with it.</p>
+
+<h2>Common causes of slow response times</h2>
+<ul>
+<li><strong>Slow or unindexed database queries.</strong> By far the most common cause for dynamic sites. A query that's fast with 100 rows can become painfully slow with 100,000, especially without the right index.</li>
+<li><strong>No caching.</strong> Recomputing the same expensive response on every single request, when the underlying data barely changes, wastes time that caching would eliminate entirely.</li>
+<li><strong>Slow third-party calls.</strong> If your server calls another API (payments, email, analytics) synchronously before responding, that external service's latency becomes your latency.</li>
+<li><strong>Undersized hosting.</strong> A server with too little CPU or memory for its traffic will queue requests, and response times climb as load increases — often with no clear chart telling you why until it's already a problem.</li>
+<li><strong>Geography.</strong> A server in one region responding to a visitor on the other side of the world will always have a higher floor on response time just from network latency (the speed of light is a real constraint) — this is part of why CDNs exist.</li>
+</ul>
+
+<h2>Why tracking response time over time matters more than a single number</h2>
+<p>A single response-time reading tells you almost nothing on its own — is 400ms good or bad for this particular page? What tells you something useful is the trend: if a page that normally responds in 150ms creeps up to 600ms over a few days with no code changes, that's an early warning of a growing problem (a slowly filling disk, a database table that's grown past where its indexes still help, a memory leak) — usually one you can catch and fix before it turns into a full outage.</p>
+
+<h2>How WebWatch tracks this</h2>
+<p>Every check WebWatch performs records the response time, not just whether the check passed. That builds a response-time chart for each monitor over time, so a slow creep shows up as a visible trend on the chart long before it becomes a 503 and an actual incident.</p>
+
+<h3>Frequently asked questions</h3>
+<p><strong>Is a slow response the same as downtime?</strong> No — a slow response that still eventually returns a successful status code is a performance issue, not an outage. WebWatch only opens an incident after a check actually fails (times out or returns an error status), not just because it was slow.</p>
+<p><strong>What response time should I aim for?</strong> As a rough target, under 500ms for a dynamic page is reasonable for most small to medium sites; under 200ms is excellent. The right target depends on what the page does and who's using it.</p>
+<p><strong>Can a CDN fix a slow response time?</strong> A CDN helps a lot with static assets (images, CSS, JS) and can cache full HTML responses for pages that don't change per-user, but it won't speed up a genuinely slow database query or API call happening on every dynamic request — that has to be fixed at the source.</p>
+`,
+  },
+]
