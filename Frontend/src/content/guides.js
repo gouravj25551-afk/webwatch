@@ -38,7 +38,7 @@ export const GUIDES = [
 <p>It's also useful for APIs, not just browser-facing websites — anything that returns an HTTP response can be checked the same way.</p>
 
 <h2>How WebWatch fits in</h2>
-<p>WebWatch is a small, focused uptime monitor: add a URL, pick a check interval, and get an email the moment something goes wrong and again the moment it recovers. The free plan covers one website with 5-minute checks and email alerts — no credit card required. You can try a single check right now, without an account, using the <a href="/tools/website-down-checker">website down checker</a> tool.</p>
+<p>WebWatch is a small, focused uptime monitor: add a URL, pick a check interval, and get an email the moment something goes wrong and again the moment it recovers. Plans start at $5 a year for two websites, with 5-minute checks and email alerts. You can try a single check right now, without an account, using the <a href="/tools/website-down-checker">website down checker</a> tool.</p>
 
 <h3>Frequently asked questions</h3>
 <p><strong>Is 5-minute monitoring enough?</strong> For most personal and small-business sites, yes — it catches an outage within minutes rather than hours. High-traffic or revenue-critical services sometimes want 1-minute checks, but that's a different tier of monitoring than most small projects need.</p>
@@ -79,7 +79,7 @@ export const GUIDES = [
 
 <h2>6. Stop checking manually — get notified automatically</h2>
 <p>Manually checking a site every time you're worried doesn't scale, and it guarantees you'll find out about real outages late — usually from a user complaint. The fix is a monitor that checks on a fixed schedule and emails you the moment something actually breaks.</p>
-<p>WebWatch checks your site every 5, 10, or 15 minutes, retries a failing check up to three times to rule out a one-off blip, and only then sends an email — see our guide on <a href="/guides/website-down-alerts-by-email">how down alerts work</a>. The free plan covers one site with email alerts, no card required.</p>
+<p>WebWatch checks your site every 5, 10, or 15 minutes, retries a failing check up to three times to rule out a one-off blip, and only then sends an email — see our guide on <a href="/guides/website-down-alerts-by-email">how down alerts work</a>. Plans start at $5 a year for two websites.</p>
 
 <h3>Frequently asked questions</h3>
 <p><strong>My site loads for me but my friend says it's down. What's going on?</strong> This usually points to DNS propagation (if you just changed name servers or an A record), a CDN edge location having an issue, or a regional network problem between your friend and the server. A server-side check from a third location — like WebWatch's down checker — helps confirm which it is.</p>
@@ -89,49 +89,53 @@ export const GUIDES = [
   },
   {
     slug: 'free-website-uptime-monitor',
-    title: 'Free Website Uptime Monitor: What to Look For (and What WebWatch Offers)',
-    description: 'What a genuinely useful free uptime monitor needs to include, the trade-offs free plans usually make, and exactly what is (and isn\'t) in WebWatch\'s free tier.',
+    title: 'Free vs. Cheap Website Uptime Monitors: What You Actually Get',
+    description: 'What a useful uptime monitor needs, the catches that usually come with free plans, and why a few dollars a year can be the better deal.',
     datePublished: '2026-12-01',
     readingTime: '6 min read',
     html: `
-<p>"Free uptime monitor" is a crowded search term, and a lot of what shows up is either a trial that expires, a plan so limited it's barely usable, or a lead-gen page for an enterprise sales team. Here's what to actually look for, and where WebWatch's free plan lands.</p>
+<p>"Free uptime monitor" is a crowded search term, and a lot of what shows up is a trial that expires, a plan so limited it's barely usable, or a lead-gen page for an enterprise sales team. Here's what to actually look for, what free plans usually trade away, and where a low-cost monitor like WebWatch fits.</p>
 
-<h2>What a free plan needs to be worth using</h2>
+<h2>What any uptime monitor needs to be worth using</h2>
 <ul>
-<li><strong>Real check intervals, not just hourly.</strong> A monitor that only checks once an hour can miss an entire short outage. Look for at least 5-minute checks.</li>
-<li><strong>Actual alerting, not just a dashboard you have to remember to look at.</strong> If you have to log in to find out something is wrong, it's not monitoring — it's a status page you check manually. Email alerts are the minimum useful bar.</li>
-<li><strong>No surprise expiry.</strong> A "free trial" that quietly becomes a paid plan (or stops monitoring) after 14 days isn't really free — check whether the free tier is a permanent plan or a trial in disguise.</li>
-<li><strong>Enough history to matter.</strong> A monitor that only shows the current status, with no record of past incidents or response times, makes it hard to tell a one-off blip from a pattern.</li>
+<li><strong>Real check intervals, not just hourly.</strong> A monitor that only checks once an hour can miss an entire short outage. Look for checks every 5 minutes or better.</li>
+<li><strong>Actual alerting, not just a dashboard.</strong> If you have to log in to find out something is wrong, it's not monitoring. Email alerts are the minimum useful bar.</li>
+<li><strong>Protection against false alarms.</strong> One failed request isn't an outage. A good monitor retries before it wakes you up.</li>
+<li><strong>Enough history to matter.</strong> Past incidents and response times help you tell a one-off blip from a pattern.</li>
 </ul>
 
-<h2>What free plans reasonably limit</h2>
-<p>No uptime monitor can offer unlimited everything for free — checking a URL every few minutes, forever, costs real infrastructure. It's reasonable for a free tier to limit:</p>
+<h2>The usual catches with free plans</h2>
+<p>Checking a URL every few minutes, forever, costs real infrastructure, so free plans have to make it up somewhere. Common trade-offs:</p>
 <ul>
-<li>The number of monitored sites (often one).</li>
-<li>Alert channels (email only, with SMS or Slack reserved for paid tiers).</li>
-<li>Check frequency (5 minutes instead of 1 minute).</li>
-<li>How long history is retained.</li>
+<li><strong>Trials in disguise.</strong> "Free" for 14 days, then monitoring stops or a card gets charged.</li>
+<li><strong>Slow checks.</strong> Free tiers often check every 15–60 minutes, so short outages slip through.</li>
+<li><strong>Upsell pressure.</strong> Constant prompts to upgrade, or key features like alerts locked behind a paywall.</li>
+<li><strong>Uncertain futures.</strong> Free products with no revenue get shut down or quietly degraded.</li>
 </ul>
-<p>The question isn't whether a free plan has limits — it's whether those limits still leave you with something genuinely useful for a small project.</p>
+<p>None of that makes free monitors useless. But for a site you care about, a predictable, honest price is often worth more than a free plan with strings attached.</p>
 
-<h2>What WebWatch's free plan actually includes</h2>
-<p>WebWatch's free tier is one monitored website, with:</p>
+<h2>Where WebWatch fits</h2>
+<p>WebWatch isn't free, but it's priced to be an easy yes for small projects:</p>
 <ul>
-<li>Checks every 5, 10, or 15 minutes — you choose the interval, even on the free plan.</li>
+<li><strong>Starter: $5 a year</strong> for 2 websites.</li>
+<li><strong>Pro: $10 a year</strong> for 5 websites.</li>
+</ul>
+<p>Both plans include:</p>
+<ul>
+<li>Checks every 5, 10, or 15 minutes, your choice per site.</li>
 <li>Three retries before an outage is confirmed, to cut down on false alarms.</li>
-<li>Email alerts the moment a check fails three times in a row, and again when it recovers.</li>
+<li>Email alerts when a site goes down and again when it recovers.</li>
 <li>30-day uptime percentage, incident history, and a response-time chart.</li>
-<li>No credit card required to sign up.</li>
 </ul>
-<p>A second tier — multiple websites and Slack alerts for $1/site/month — is planned but not yet live; right now, billing is off and the free plan is all there is. If you only need to watch one site, that's not a limitation, it's the whole product.</p>
+<p>Plans renew yearly and can be cancelled anytime. Slack alerts are coming soon.</p>
 
-<h2>Try it without even creating an account</h2>
-<p>If you just want to know whether a specific URL is up right now, you don't need to sign up for anything — the <a href="/tools/website-down-checker">website down checker</a> runs a single check instantly and shows the result.</p>
+<h2>Free tools, no account needed</h2>
+<p>Some things are free: the <a href="/tools/website-down-checker/">website down checker</a> runs a single check instantly, and the <a href="/tools/uptime-calculator/">uptime calculator</a> turns any uptime percentage into real downtime minutes.</p>
 
 <h3>Frequently asked questions</h3>
-<p><strong>Is WebWatch's free plan actually free forever, or a trial?</strong> It's a permanent free plan: one website, 5-minute checks, and email alerts, with no expiry and no card required.</p>
-<p><strong>What happens if I need to monitor more than one site?</strong> Right now, the free plan covers one website. A paid plan for additional sites and Slack alerts is planned but not yet available — billing is currently disabled while that's being built.</p>
-<p><strong>Does the free plan include SMS or phone call alerts?</strong> No — email is the only alert channel right now. Slack alerts are planned for a future paid tier.</p>
+<p><strong>Does WebWatch have a free plan?</strong> No. Monitoring starts at $5 a year for 2 websites. The website down checker and uptime calculator are free to use without an account.</p>
+<p><strong>Is it a subscription?</strong> Yes, plans renew once a year. You can cancel anytime from your billing page, and monitoring continues until the end of the year you paid for.</p>
+<p><strong>Does WebWatch include SMS or phone call alerts?</strong> No, email is the alert channel today. Slack alerts are coming soon.</p>
 `,
   },
   {

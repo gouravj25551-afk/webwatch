@@ -14,8 +14,21 @@ export const FEATURES = [
   { title: 'Response-time chart', desc: 'Spot slow creep before it becomes an outage.' },
 ]
 
+// Keep in sync with PLANS in cloudflare-app/src/index.js (the API is the source of truth at checkout).
+export const PLANS = [
+  { id: 'starter', name: 'Starter', sites: 2, priceUsd: 5 },
+  { id: 'pro', name: 'Pro', sites: 5, priceUsd: 10 },
+]
+
+export const PLAN_FEATURES = [
+  'Checks every 5, 10, or 15 minutes',
+  'Email alerts on downtime and recovery',
+  'Incident history, uptime % and response times',
+  'Renews yearly, cancel anytime',
+]
+
 export const FAQS = [
-  { q: 'Is it really free?', a: 'Yes — monitoring one website with 5-minute checks and email alerts is free, no card required.' },
+  { q: 'How much does it cost?', a: 'Starter is $5 a year for 2 websites, and Pro is $10 a year for 5 websites. Both include 5-minute checks and email alerts, renew yearly, and can be cancelled anytime. The website down checker and uptime calculator stay free.' },
   { q: 'How fast are alerts?', a: 'WebWatch retries a failing check up to three times, then emails you within the current check cycle.' },
   { q: 'Can I monitor an API, not just a website?', a: 'Yes. Any public HTTP or HTTPS endpoint that returns a 2xx–3xx response works.' },
   { q: 'What happens after three failed checks?', a: 'WebWatch opens an incident, emails you, and keeps checking until the website responds again.' },

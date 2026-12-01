@@ -1,3 +1,5 @@
+> ⚠️ **Pricing changed (Dec 2026): there is no free plan any more.** Starter is $5/year for 2 websites, Pro is $10/year for 5 websites (yearly auto-renew via Dodo Payments). Early users keep 1 site free. The drafts below still describe the old free plan, so rewrite every "free plan / no card / $1" line before posting.
+
 # Other launch drafts
 
 Files only — nothing here has been posted. Review and edit before using any of it;
