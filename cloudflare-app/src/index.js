@@ -517,7 +517,7 @@ async function api(request, env) {
   return error('Route not found', 404);
 }
 async function runScheduled(env) {
-  const { results } = await env.DB.prepare('SELECT m.*, u.email FROM monitors m JOIN users u ON u.id = m.user_id WHERE m.enabled = 1 AND m.alert_email_verified_at IS NOT NULL AND (m.last_checked_at IS NULL OR m.last_checked_at <= datetime(?, \'-\' || m.interval_minutes || \' minutes\')) ORDER BY m.last_checked_at ASC LIMIT 10').bind(now()).all();
+  const { results } = await env.DB.prepare('SELECT m.*, u.email FROM monitors m JOIN users u ON u.id = m.user_id WHERE m.enabled = 1 AND m.alert_email_verified_at IS NOT NULL AND (m.last_checked_at IS NULL OR datetime(m.last_checked_at) <= datetime(?, \'-\' || m.interval_minutes || \' minutes\')) ORDER BY m.last_checked_at ASC LIMIT 10').bind(now()).all();
   await Promise.allSettled(results.map((monitor) => runMonitor(env, monitor)));
 }
 export default {
