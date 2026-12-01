@@ -69,3 +69,22 @@ All four categories are at or above the 95/95/95/90 targets (Best Practices sits
 - Interactive checks: uptime calculator computed 99.99% → 8.6 sec/day correctly; the down-checker form correctly calls `/api/check` and renders a real result (confirmed the request/response wiring works; the actual check attempt showed "Network request failed" only because this sandboxed dev environment has no outbound internet access — not a bug in the tool).
 - `robots.txt`, `sitemap.xml`, real `404` status, and all new URLs returned `200` with no redirect hop.
 
+
+**Status: DONE, merged (PR #11), deployed, verified live.**
+- Version ID `b10845e8-7d0f-43fd-9634-bbe371664667`.
+- Post-deploy live checks, all passing: `/health` 200, `/api/health/ready` 200, `/robots.txt` 200, `/sitemap.xml` 200, a genuinely unknown path returns a real `404`, `/guides/`, a guide page, and both tool pages all `200` with no redirect hop, `/og-image.png` 200, `www.webwatch.site` still 301s to the apex.
+- `POST /api/check` against `https://github.com` from production (with the correct `Origin` header, same as a real browser would send) returned a real result (`200`, `isUp:true`) — the check-any-website box is confirmed working against the live internet, not just in the sandboxed dev test.
+
+---
+
+## Step 4 — Launch kit
+
+**Status: DONE.** Files only, in `launch/`. Nothing posted anywhere.
+
+- **Screenshots** (`launch/screenshots/`): landing page desktop (1440) + mobile (390), light + dark — all against the live production site, with every scroll-reveal section manually triggered before capture so nothing's blank. Dashboard desktop + mobile, light + dark, from a throwaway local account (`wrangler dev`, local D1 only) with one clearly-fake demo monitor ("My Blog" → example.com) — never real user data.
+  - One local-only adjustment for the dashboard shot: this sandbox has no outbound internet access, so a real check against example.com always fails. I set that one demo monitor's local D1 row to a realistic "UP" state with plausible response times, purely so the screenshot shows what a healthy monitor actually looks like (which is the common case) rather than an artifact of this sandbox's networking. This was a local-only D1 edit, reverted along with everything else below — no production data was touched.
+  - Hit the real 5-registrations-per-hour rate limit partway through (from my own repeated local test accounts) — confirms that protection works. Cleared the local `auth_rate_limits` table (local D1 only, not production) to keep testing.
+- **Video** (`launch/video/`, gitignored per instructions — not committed): a real Playwright recording of the live landing page scrolling through the "up → down → recovered" demo section, at 1920x1080 (17.1s) and 1080x1080 square (16.4s), converted to mp4 with ffmpeg. Verified by extracting frames that all three states (green/up, red/down with the alert card, green/recovered) actually appear in sequence.
+- **`x-launch.md`**: 3 alternative launch threads (5-7 tweets each) + 5 standalone follow-up tweets for the following week.
+- **`other-launches.md`**: Reddit (r/SideProject, r/webdev), Indie Hackers, Product Hunt (tagline/description/first comment), Hacker News Show HN, and 15 free SaaS directories with links.
+- Same local-dev-only patches as earlier sessions (a no-op email-send fallback and a `CLIENT_ORIGIN` override, both needed only because this sandbox has no Resend key or real DNS) were applied, used, and fully reverted before moving on — confirmed via `git diff` showing zero changes to `cloudflare-app/` afterward.
