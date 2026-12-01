@@ -272,6 +272,22 @@ export function classifyStatus(status) {
   const limited = Object.hasOwn(LIMITED_STATUS_NOTES, status);
   return { isUp: (status >= 200 && status < 400) || limited, limited };
 }
+// Checks run from Cloudflare, which answers with its own 52x/530 codes (and statusText "<none>")
+// when the target can't be reached, so spell out what each one means.
+const CLOUDFLARE_STATUS_TEXT = {
+  520: 'Unknown error from the web server',
+  521: 'Web server refused the connection',
+  522: 'Connection to the web server timed out',
+  523: 'Web server is unreachable',
+  524: 'Web server took too long to respond',
+  525: 'SSL handshake failed',
+  526: 'Invalid SSL certificate',
+  530: 'Domain not found or unreachable',
+};
+export function statusLabel(status, statusText) {
+  const text = CLOUDFLARE_STATUS_TEXT[status] || (statusText && statusText !== '<none>' ? statusText : '');
+  return `HTTP ${status}${text ? ` ${text}` : ''}`;
+}
 async function checkUrl(url, attempts = 3) {
   let result;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
@@ -279,8 +295,8 @@ async function checkUrl(url, attempts = 3) {
     try {
       const response = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(5000), headers: { 'user-agent': 'WebWatch/1.0 uptime-monitor' } });
       const { isUp, limited } = classifyStatus(response.status);
-      const statusLabel = `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`;
-      result = { isUp, limited, statusCode: response.status, responseTimeMs: Date.now() - started, error: isUp ? null : statusLabel, note: limited ? `The site responded but ${LIMITED_STATUS_NOTES[response.status]} (${statusLabel}).` : null, attempts: attempt };
+      const label = statusLabel(response.status, response.statusText);
+      result = { isUp, limited, statusCode: response.status, responseTimeMs: Date.now() - started, error: isUp ? null : label, note: limited ? `The site responded but ${LIMITED_STATUS_NOTES[response.status]} (${label}).` : null, attempts: attempt };
     } catch (caught) { result = { isUp: false, limited: false, statusCode: null, responseTimeMs: Date.now() - started, error: monitorFetchError(caught), note: null, attempts: attempt }; }
     if (result.isUp) return result;
   }
@@ -529,7 +545,9 @@ async function api(request, env) {
   return error('Route not found', 404);
 }
 async function runScheduled(env) {
-  const { results } = await env.DB.prepare('SELECT m.*, u.email FROM monitors m JOIN users u ON u.id = m.user_id WHERE m.enabled = 1 AND m.alert_email_verified_at IS NOT NULL AND (m.last_checked_at IS NULL OR datetime(m.last_checked_at) <= datetime(?, \'-\' || m.interval_minutes || \' minutes\')) ORDER BY m.last_checked_at ASC LIMIT 10').bind(now()).all();
+  // Cron ticks fire a few seconds late, so allow 60s of slack; otherwise a monitor checked at
+  // 05:45:30 is skipped at the 05:50:29 tick and a 5-minute monitor runs every 10 minutes.
+  const { results } = await env.DB.prepare('SELECT m.*, u.email FROM monitors m JOIN users u ON u.id = m.user_id WHERE m.enabled = 1 AND m.alert_email_verified_at IS NOT NULL AND (m.last_checked_at IS NULL OR datetime(m.last_checked_at) <= datetime(?, \'-\' || m.interval_minutes || \' minutes\', \'+60 seconds\')) ORDER BY m.last_checked_at ASC LIMIT 10').bind(now()).all();
   await Promise.allSettled(results.map((monitor) => runMonitor(env, monitor)));
 }
 export default {
