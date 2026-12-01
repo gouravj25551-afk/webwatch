@@ -17,8 +17,8 @@
     "CLIENT_ORIGIN": "https://webwatch.site",
     "ALERT_FROM": "WebWatch <alerts@notify.webwatch.site>",
     "SLACK_CLIENT_ID": "12231674704224.12203372243810",
-    "DODO_PRODUCT_STARTER": "",
-    "DODO_PRODUCT_PRO": "",
+    "DODO_PRODUCT_STARTER": "pdt_0Nt9IBZIFdP2KB3b2Hii6",
+    "DODO_PRODUCT_PRO": "pdt_0Nt9Ice7WxYf2qlzsfAW5",
     "DODO_PAYMENTS_MODE": "live_mode",
     "COOKIE_NAME": "webwatch_token",
     "SLACK_ENABLED": "false"
