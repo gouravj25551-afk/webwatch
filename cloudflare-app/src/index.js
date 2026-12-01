@@ -261,15 +261,27 @@ function monitorFetchError(caught) {
   if (/refused|connection|connect/.test(message)) return 'Connection to the website failed';
   return 'Network request failed';
 }
+// The server answered, but refused automated checks (sign-in wall, bot protection, rate limit).
+// The site is reachable, so treat it as up instead of alerting on a false outage.
+const LIMITED_STATUS_NOTES = {
+  401: 'requires sign-in for automated checks',
+  403: 'blocked automated checks',
+  429: 'rate-limited automated checks',
+};
+export function classifyStatus(status) {
+  const limited = Object.hasOwn(LIMITED_STATUS_NOTES, status);
+  return { isUp: (status >= 200 && status < 400) || limited, limited };
+}
 async function checkUrl(url, attempts = 3) {
   let result;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     const started = Date.now();
     try {
       const response = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(5000), headers: { 'user-agent': 'WebWatch/1.0 uptime-monitor' } });
-      const isUp = response.status >= 200 && response.status < 400;
-      result = { isUp, statusCode: response.status, responseTimeMs: Date.now() - started, error: isUp ? null : `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`, attempts: attempt };
-    } catch (caught) { result = { isUp: false, statusCode: null, responseTimeMs: Date.now() - started, error: monitorFetchError(caught), attempts: attempt }; }
+      const { isUp, limited } = classifyStatus(response.status);
+      const statusLabel = `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`;
+      result = { isUp, limited, statusCode: response.status, responseTimeMs: Date.now() - started, error: isUp ? null : statusLabel, note: limited ? `The site responded but ${LIMITED_STATUS_NOTES[response.status]} (${statusLabel}).` : null, attempts: attempt };
+    } catch (caught) { result = { isUp: false, limited: false, statusCode: null, responseTimeMs: Date.now() - started, error: monitorFetchError(caught), note: null, attempts: attempt }; }
     if (result.isUp) return result;
   }
   return result;

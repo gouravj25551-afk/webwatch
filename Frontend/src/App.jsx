@@ -202,12 +202,12 @@ function LiveCheck() {
       </form>
       {error && <p className="form-error centered-error">{error}</p>}
       {result && (
-        <div className={`live-check-result ${result.isUp ? 'up' : 'down'}`}>
-          <span className={`status-dot ${result.isUp ? 'up' : 'down'}`} />
+        <div className={`live-check-result ${result.limited ? 'limited' : result.isUp ? 'up' : 'down'}`}>
+          <span className={`status-dot ${result.limited ? 'limited' : result.isUp ? 'up' : 'down'}`} />
           <b>{result.isUp ? 'Up' : 'Down'}</b>
           <span>{result.statusCode ?? '—'}</span>
           <span>{result.responseTimeMs} ms</span>
-          {result.error && <small>{result.error}</small>}
+          {(result.note || result.error) && <small>{result.note || result.error}</small>}
         </div>
       )}
     </section>
