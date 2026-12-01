@@ -284,7 +284,7 @@ document.getElementById('down-checker-form').addEventListener('submit', async fu
     var res = await fetch('/api/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url }) });
     var data = await res.json();
     if (!res.ok) { result.textContent = data.message || 'Could not check that URL.'; return; }
-    var statusLine = data.isUp ? ('✅ Up — HTTP ' + data.statusCode + ', ' + data.responseTimeMs + ' ms') : ('🔴 Down — ' + (data.error || ('HTTP ' + data.statusCode)));
+    var statusLine = data.limited ? ('🟡 Up — ' + data.note + ' ' + data.responseTimeMs + ' ms') : data.isUp ? ('✅ Up — HTTP ' + data.statusCode + ', ' + data.responseTimeMs + ' ms') : ('🔴 Down — ' + (data.error || ('HTTP ' + data.statusCode)));
     result.textContent = statusLine;
   } catch (err) {
     result.textContent = 'Could not reach the check service. Try again shortly.';
