@@ -2,7 +2,25 @@ import DodoPayments from 'dodopayments';
 
 const encoder = new TextEncoder();
 const DAY = 86_400_000;
-const FREE_MONITOR_LIMIT = 1;
+// Yearly Dodo subscriptions. Product IDs come from wrangler vars so test and live can differ.
+export const PLANS = {
+  starter: { id: 'starter', name: 'Starter', sites: 2, priceUsd: 5, productVar: 'DODO_PRODUCT_STARTER' },
+  pro: { id: 'pro', name: 'Pro', sites: 5, priceUsd: 10, productVar: 'DODO_PRODUCT_PRO' },
+};
+const LEGACY_FREE_SITES = 1;
+// past_due keeps access while Dodo retries the card; on_hold/cancelled/expired/failed do not.
+const ACTIVE_PLAN_STATUSES = ['active', 'past_due'];
+export function entitlement(user) {
+  const paid = user?.plan && PLANS[user.plan] && ACTIVE_PLAN_STATUSES.includes(user.plan_status) ? PLANS[user.plan] : null;
+  if (paid) return { plan: paid.id, planName: paid.name, sites: paid.sites, paid: true };
+  if (user?.legacy_free) return { plan: 'legacy_free', planName: 'Early access', sites: LEGACY_FREE_SITES, paid: false };
+  return { plan: null, planName: null, sites: 0, paid: false };
+}
+// The same rule in SQL (u = users row), so the scheduler skips sites beyond a user's plan.
+const SITES_ALLOWED_SQL = `(CASE ${Object.values(PLANS).map((plan) => `WHEN u.plan = '${plan.id}' AND u.plan_status IN (${ACTIVE_PLAN_STATUSES.map((s) => `'${s}'`).join(', ')}) THEN ${plan.sites}`).join(' ')} WHEN u.legacy_free = 1 THEN ${LEGACY_FREE_SITES} ELSE 0 END)`;
+function planForProduct(env, productId) {
+  return Object.values(PLANS).find((plan) => productId && env[plan.productVar] === productId) || null;
+}
 // Cloudflare Workers supports PBKDF2 iteration counts up to 100,000.
 const PASSWORD_ITERATIONS = 100_000;
 
@@ -26,19 +44,36 @@ function paymentData(event) {
   return event?.data || event || {};
 }
 
-async function fulfillDodoPayment(env, event) {
+// Record a successful plan payment against the checkout row we created (first payment or renewal).
+async function recordPlanPayment(env, event) {
   const data = paymentData(event);
   const metadata = data.metadata || {};
   const paymentId = String(metadata.paymentId || '');
-  if (!paymentId || String(metadata.type || '') !== 'SITE_MONITOR_SLOT') return;
-  const quantity = Math.max(1, Math.floor(Number(metadata.quantity) || 1));
-  const payment = await env.DB.prepare('SELECT * FROM payments WHERE id = ?').bind(paymentId).first();
-  if (!payment || payment.user_id !== String(metadata.userId || '') || payment.status === 'SUCCESS') return;
-  const updatedAt = now();
-  const result = await env.DB.prepare("UPDATE payments SET status = 'SUCCESS', dodo_payment_id = ?, dodo_subscription_id = COALESCE(?, dodo_subscription_id), updated_at = ? WHERE id = ? AND status = 'PENDING'")
-    .bind(data.payment_id || null, data.subscription_id || null, updatedAt, paymentId).run();
-  if (!result.meta.changes) return;
-  await env.DB.prepare('UPDATE users SET paid_monitors_count = paid_monitors_count + ?, updated_at = ? WHERE id = ?').bind(quantity, updatedAt, payment.user_id).run();
+  if (!paymentId || String(metadata.type || '') !== 'PLAN_SUBSCRIPTION') return;
+  await env.DB.prepare("UPDATE payments SET status = 'SUCCESS', dodo_payment_id = COALESCE(dodo_payment_id, ?), dodo_subscription_id = COALESCE(?, dodo_subscription_id), updated_at = ? WHERE id = ? AND user_id = ? AND status = 'PENDING'")
+    .bind(data.payment_id || null, data.subscription_id || null, now(), paymentId, String(metadata.userId || '')).run();
+}
+
+// Webhook data is the subscription's latest state, so just copy it onto the user.
+export async function syncSubscription(env, event) {
+  const sub = paymentData(event);
+  if (!sub.subscription_id) return;
+  const plan = planForProduct(env, sub.product_id);
+  if (!plan) { console.warn('Dodo subscription for unknown product', sub.product_id); return; }
+  const metadata = sub.metadata || {};
+  let user = metadata.userId ? await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(String(metadata.userId)).first() : null;
+  if (!user) user = await env.DB.prepare('SELECT * FROM users WHERE dodo_subscription_id = ?').bind(sub.subscription_id).first();
+  if (!user && sub.customer?.email) user = await env.DB.prepare('SELECT * FROM users WHERE email = ? AND dodo_subscription_id IS NULL').bind(String(sub.customer.email).trim().toLowerCase()).first();
+  if (!user) { console.warn('Dodo subscription with no matching user', sub.subscription_id); return; }
+  const status = String(sub.status || '').toLowerCase();
+  // A late event for an older subscription must not overwrite the user's current one.
+  if (user.dodo_subscription_id && user.dodo_subscription_id !== sub.subscription_id && !ACTIVE_PLAN_STATUSES.includes(status)) return;
+  await env.DB.prepare('UPDATE users SET plan = ?, plan_status = ?, plan_renews_at = ?, plan_cancel_at_period_end = ?, dodo_customer_id = COALESCE(?, dodo_customer_id), dodo_subscription_id = ?, updated_at = ? WHERE id = ?')
+    .bind(plan.id, status, sub.next_billing_date || null, sub.cancel_at_next_billing_date ? 1 : 0, sub.customer?.customer_id || null, sub.subscription_id, now(), user.id).run();
+  if (ACTIVE_PLAN_STATUSES.includes(status) && metadata.paymentId) {
+    await env.DB.prepare("UPDATE payments SET status = 'SUCCESS', dodo_subscription_id = ?, updated_at = ? WHERE id = ? AND user_id = ? AND status = 'PENDING'")
+      .bind(sub.subscription_id, now(), String(metadata.paymentId), user.id).run();
+  }
 }
 
 async function handleDodoWebhook(request, env) {
@@ -57,7 +92,9 @@ async function handleDodoWebhook(request, env) {
   } catch {
     return error('Invalid webhook signature', 401);
   }
-  if (event?.type === 'payment.succeeded') await fulfillDodoPayment(env, event);
+  const type = String(event?.type || '');
+  if (type === 'payment.succeeded') await recordPlanPayment(env, event);
+  if (type.startsWith('subscription.')) await syncSubscription(env, event);
   return json({ received: true });
 }
 
@@ -220,7 +257,7 @@ function validSlackWebhook(value) {
 async function slackWebhooksForUser(env, userId) {
   // Slack is deliberately held for the paid plan during the launch period.
   // This check also prevents an old saved connection from receiving alerts.
-  if (env.BILLING_ENABLED !== 'true') return [];
+  if (env.SLACK_ENABLED !== 'true') return [];
   const hooks = env.SLACK_WEBHOOK_URL ? [env.SLACK_WEBHOOK_URL] : [];
   const integration = await env.DB.prepare('SELECT slack_webhook_ciphertext, slack_webhook_iv, slack_enabled FROM user_alert_integrations WHERE user_id = ?').bind(userId).first();
   if (integration?.slack_enabled && integration.slack_webhook_ciphertext && integration.slack_webhook_iv) {
@@ -352,7 +389,7 @@ async function monitorWithStats(env, monitor) {
 }
 async function api(request, env) {
   const url = new URL(request.url); const path = url.pathname;
-  if (path === '/health' || path === '/api/health') return json({ success: true, message: 'WebWatch API is healthy', capabilities: { accountEmails: Boolean(env.RESEND_API_KEY), slackAlerts: env.BILLING_ENABLED === 'true' } });
+  if (path === '/health' || path === '/api/health') return json({ success: true, message: 'WebWatch API is healthy', capabilities: { accountEmails: Boolean(env.RESEND_API_KEY), slackAlerts: env.SLACK_ENABLED === 'true' } });
   if (path === '/api/health/ready') return json({ success: true, ready: true, database: 'ok', scheduler: 'cloudflare-cron' });
   if (path === '/api/webhooks/dodo' && request.method === 'POST') return handleDodoWebhook(request, env);
   if (path === '/api/integrations/slack/callback' && request.method === 'GET') {
@@ -444,25 +481,47 @@ async function api(request, env) {
   if (path === '/api/auth/logout' && request.method === 'POST') return clearSession(json({ success: true }), env);
   if (path === '/api/billing/summary') {
     const count = await env.DB.prepare('SELECT COUNT(*) AS count FROM monitors WHERE user_id = ?').bind(user.id).first();
-    const paid = await env.DB.prepare('SELECT paid_monitors_count FROM users WHERE id = ?').bind(user.id).first();
-    const { results: payments } = await env.DB.prepare('SELECT id, quantity, amount, currency, status, created_at FROM payments WHERE user_id = ? ORDER BY created_at DESC LIMIT 20').bind(user.id).all();
-    const billingEnabled = env.BILLING_ENABLED === 'true';
-    const monitorLimit = billingEnabled ? Number(paid?.paid_monitors_count || 0) : FREE_MONITOR_LIMIT;
-    return json({ success: true, billingEnabled, monitorLimit, freeMonitorLimit: FREE_MONITOR_LIMIT, paidMonitorsCount: Number(paid?.paid_monitors_count || 0), activeMonitorsCount: count.count, availableSlots: Math.max(0, monitorLimit - count.count), pricePerSiteUsd: 1, payments: payments.map((payment) => ({ id: payment.id, quantity: payment.quantity, amount: payment.amount, currency: payment.currency, status: payment.status, createdAt: payment.created_at })) });
+    const access = entitlement(user);
+    return json({
+      success: true,
+      billingEnabled: true, slackEnabled: env.SLACK_ENABLED === 'true',
+      plan: access.plan, planName: access.planName, paid: access.paid,
+      planStatus: user.plan_status || null, renewsAt: user.plan_renews_at || null, cancelAtPeriodEnd: Boolean(user.plan_cancel_at_period_end),
+      canManageBilling: Boolean(user.dodo_customer_id),
+      monitorLimit: access.sites, activeMonitorsCount: count.count, availableSlots: Math.max(0, access.sites - count.count),
+      plans: Object.values(PLANS).map(({ id: planId, name, sites, priceUsd }) => ({ id: planId, name, sites, priceUsd, interval: 'year' })),
+    });
   }
   if (path === '/api/billing/create-checkout' && request.method === 'POST') {
-    if (env.BILLING_ENABLED !== 'true' || !env.DODO_PAYMENTS_PRODUCT_ID || !dodoClient(env)) return error('Billing is not configured yet.', 503);
     const body = await request.json().catch(() => ({}));
-    const quantity = Math.floor(Number(body.quantity || 1));
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 25) return error('Choose between 1 and 25 site slots.');
+    const plan = PLANS[String(body.plan || '')];
+    if (!plan) return error('Choose the Starter or Pro plan.');
+    const productId = env[plan.productVar]; const client = dodoClient(env);
+    if (!productId || !client) return error('Billing is not configured yet.', 503);
+    const access = entitlement(user);
+    if (access.paid && access.plan === plan.id) return error(`You are already on the ${plan.name} plan.`);
+    // Already subscribed to the other plan: switch it in place and let Dodo prorate.
+    if (access.paid && user.dodo_subscription_id) {
+      const count = await env.DB.prepare('SELECT COUNT(*) AS count FROM monitors WHERE user_id = ?').bind(user.id).first();
+      if (count.count > plan.sites) return error(`Remove websites until you have ${plan.sites} or fewer, then switch to ${plan.name}.`);
+      try {
+        await client.subscriptions.changePlan(user.dodo_subscription_id, { product_id: productId, quantity: 1, proration_billing_mode: 'prorated_immediately' });
+        return json({ success: true, changed: true, message: `Switching to ${plan.name}. This page updates once Dodo confirms the change.` });
+      } catch (caught) {
+        console.error('Dodo plan change error', caught?.message || caught);
+        return error('Could not change your plan. Please try again.', 502);
+      }
+    }
     const createdAt = now(); const paymentId = id();
-    await env.DB.prepare('INSERT INTO payments (id, user_id, quantity, amount, currency, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(paymentId, user.id, quantity, quantity * 100, 'USD', 'PENDING', createdAt, createdAt).run();
+    await env.DB.prepare('INSERT INTO payments (id, user_id, quantity, amount, currency, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(paymentId, user.id, plan.sites, plan.priceUsd * 100, 'USD', 'PENDING', createdAt, createdAt).run();
     try {
-      const session = await dodoClient(env).checkoutSessions.create({
-        product_cart: [{ product_id: env.DODO_PAYMENTS_PRODUCT_ID, quantity }],
+      const session = await client.checkoutSessions.create({
+        product_cart: [{ product_id: productId, quantity: 1 }],
         customer: { email: user.email, name: user.email.split('@')[0] },
-        metadata: { userId: user.id, paymentId, quantity: String(quantity), type: 'SITE_MONITOR_SLOT' },
+        metadata: { userId: user.id, paymentId, plan: plan.id, type: 'PLAN_SUBSCRIPTION' },
+        subscription_data: { trial_period_days: 0 },
         return_url: `${env.CLIENT_ORIGIN}/?payment=return&payment_id=${paymentId}`,
+        cancel_url: `${env.CLIENT_ORIGIN}/?payment=cancelled`,
       });
       if (!session?.session_id || !session?.checkout_url) throw new Error('Dodo did not return checkout details');
       await env.DB.prepare('UPDATE payments SET dodo_session_id = ?, updated_at = ? WHERE id = ?').bind(session.session_id, now(), paymentId).run();
@@ -473,18 +532,29 @@ async function api(request, env) {
       return error('Could not start Dodo checkout. Please try again.', 502);
     }
   }
+  if (path === '/api/billing/portal' && request.method === 'POST') {
+    const client = dodoClient(env);
+    if (!client || !user.dodo_customer_id) return error('No billing account yet. Choose a plan first.', 404);
+    try {
+      const session = await client.customers.customerPortal.create(user.dodo_customer_id, { return_url: `${env.CLIENT_ORIGIN}/` });
+      return json({ success: true, url: session.link });
+    } catch (caught) {
+      console.error('Dodo portal error', caught?.message || caught);
+      return error('Could not open billing. Please try again.', 502);
+    }
+  }
   if (path === '/api/billing/verify-session' && request.method === 'POST') {
     const body = await request.json().catch(() => ({})); const paymentId = String(body.paymentId || '');
     const payment = paymentId && await env.DB.prepare('SELECT status FROM payments WHERE id = ? AND user_id = ?').bind(paymentId, user.id).first();
-    const paid = await env.DB.prepare('SELECT paid_monitors_count FROM users WHERE id = ?').bind(user.id).first();
-    return json({ success: true, paymentStatus: payment?.status || null, fulfilled: payment?.status === 'SUCCESS', paidMonitorsCount: Number(paid?.paid_monitors_count || 0), availableSlots: 0 });
+    const access = entitlement(user);
+    return json({ success: true, paymentStatus: payment?.status || null, fulfilled: access.paid, plan: access.plan, planName: access.planName });
   }
   if (path === '/api/integrations' && request.method === 'GET') {
     const integration = await env.DB.prepare('SELECT slack_webhook_ciphertext, slack_enabled, updated_at FROM user_alert_integrations WHERE user_id = ?').bind(user.id).first();
-    return json({ success: true, slack: { available: env.BILLING_ENABLED === 'true', configured: Boolean(integration?.slack_webhook_ciphertext), enabled: Boolean(integration?.slack_enabled) && env.BILLING_ENABLED === 'true', updatedAt: integration?.updated_at || null } });
+    return json({ success: true, slack: { available: env.SLACK_ENABLED === 'true', configured: Boolean(integration?.slack_webhook_ciphertext), enabled: Boolean(integration?.slack_enabled) && env.SLACK_ENABLED === 'true', updatedAt: integration?.updated_at || null } });
   }
   if (path === '/api/integrations/slack/connect' && request.method === 'GET') {
-    if (env.BILLING_ENABLED !== 'true') return error('Slack alerts are part of the upcoming paid plan.', 403);
+    if (env.SLACK_ENABLED !== 'true') return error('Slack alerts are coming soon.', 403);
     if (!env.SLACK_CLIENT_ID || !env.SLACK_CLIENT_SECRET) return error('Slack connection is not configured yet.', 503);
     const redirectUri = `${env.CLIENT_ORIGIN}/api/integrations/slack/callback`;
     const authorizeUrl = new URL('https://slack.com/oauth/v2/authorize');
@@ -495,7 +565,7 @@ async function api(request, env) {
     return json({ success: true, authorizeUrl: authorizeUrl.toString() });
   }
   if (path === '/api/integrations/slack' && request.method === 'PUT') {
-    if (env.BILLING_ENABLED !== 'true') return error('Slack alerts are part of the upcoming paid plan.', 403);
+    if (env.SLACK_ENABLED !== 'true') return error('Slack alerts are coming soon.', 403);
     const body = await request.json().catch(() => ({})); const webhook = validSlackWebhook(body.webhookUrl);
     if (!webhook) return error('Paste a valid Slack Incoming Webhook URL.');
     let encrypted;
@@ -512,10 +582,13 @@ async function api(request, env) {
   if (path === '/api/monitors' && request.method === 'POST') {
     const body = await request.json(); const target = validUrl(body.url); if (!target) return error('Enter a public HTTP or HTTPS URL');
     const own = await env.DB.prepare('SELECT COUNT(*) AS count FROM monitors WHERE user_id = ?').bind(user.id).first();
-    const entitlement = await env.DB.prepare('SELECT paid_monitors_count FROM users WHERE id = ?').bind(user.id).first();
-    const limit = Number(entitlement?.paid_monitors_count || 0);
-    if (env.BILLING_ENABLED !== 'true' && own.count >= FREE_MONITOR_LIMIT) return json({ success: false, message: 'The free launch plan includes one website. The $1 plan with two websites and Slack alerts is coming soon.', planUnavailable: true }, 403);
-    if (env.BILLING_ENABLED === 'true' && own.count >= limit) return json({ success: false, message: 'Buy a $1/month site slot before adding another monitor.', requiresPayment: true }, 402);
+    const access = entitlement(user);
+    if (own.count >= access.sites) {
+      const message = access.sites === 0 ? 'Choose a plan to start monitoring.'
+        : access.plan === 'pro' ? `Your Pro plan includes ${access.sites} websites. Remove one to add another.`
+          : `Your ${access.planName} plan includes ${access.sites} website${access.sites === 1 ? '' : 's'}. Upgrade to add more.`;
+      return json({ success: false, message, requiresPayment: true }, 402);
+    }
     const interval = Number(body.intervalMinutes || 5); if (![5, 10, 15].includes(interval)) return error('Interval must be 5, 10, or 15 minutes');
     const alertEmail = String(body.alertEmail || user.email).trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(alertEmail)) return error('Enter a valid alert email address');
@@ -534,7 +607,7 @@ async function api(request, env) {
     if (!monitor) return error('Monitor not found', 404);
     if (!monitor.alert_email_verified_at) return error('Confirm the alert email before sending a test alert.', 409);
     await sendAlert(env, monitor, 'test', { attempts: 1, error: null, statusCode: null }, null);
-    return json({ success: true, message: env.BILLING_ENABLED === 'true' ? 'Test alert sent to your verified email and connected Slack channels.' : 'Test email alert sent to your verified email.' });
+    return json({ success: true, message: env.SLACK_ENABLED === 'true' ? 'Test alert sent to your verified email and connected Slack channels.' : 'Test email alert sent to your verified email.' });
   }
   const match = path.match(/^\/api\/monitors\/([^/]+)(?:\/(check|history))?$/); if (!match) return error('Route not found', 404);
   const monitor = await env.DB.prepare('SELECT m.*, u.email FROM monitors m JOIN users u ON u.id = m.user_id WHERE m.id = ? AND m.user_id = ?').bind(match[1], user.id).first(); if (!monitor) return error('Monitor not found', 404);
@@ -547,7 +620,12 @@ async function api(request, env) {
 async function runScheduled(env) {
   // Cron ticks fire a few seconds late, so allow 60s of slack; otherwise a monitor checked at
   // 05:45:30 is skipped at the 05:50:29 tick and a 5-minute monitor runs every 10 minutes.
-  const { results } = await env.DB.prepare('SELECT m.*, u.email FROM monitors m JOIN users u ON u.id = m.user_id WHERE m.enabled = 1 AND m.alert_email_verified_at IS NOT NULL AND (m.last_checked_at IS NULL OR datetime(m.last_checked_at) <= datetime(?, \'-\' || m.interval_minutes || \' minutes\', \'+60 seconds\')) ORDER BY m.last_checked_at ASC LIMIT 10').bind(now()).all();
+  // Only a user's oldest N monitors run, where N comes from their plan (0 once a plan lapses).
+  const { results } = await env.DB.prepare(`SELECT m.*, u.email FROM monitors m JOIN users u ON u.id = m.user_id
+    WHERE m.enabled = 1 AND m.alert_email_verified_at IS NOT NULL
+      AND (m.last_checked_at IS NULL OR datetime(m.last_checked_at) <= datetime(?, '-' || m.interval_minutes || ' minutes', '+60 seconds'))
+      AND (SELECT COUNT(*) FROM monitors older WHERE older.user_id = m.user_id AND (older.created_at < m.created_at OR (older.created_at = m.created_at AND older.id < m.id))) < ${SITES_ALLOWED_SQL}
+    ORDER BY m.last_checked_at ASC LIMIT 10`).bind(now()).all();
   await Promise.allSettled(results.map((monitor) => runMonitor(env, monitor)));
 }
 export default {

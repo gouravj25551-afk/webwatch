@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { FEATURES, FAQS, GUIDE_TEASERS } from '../src/content/landing.js'
+import { FEATURES, FAQS, GUIDE_TEASERS, PLANS, PLAN_FEATURES } from '../src/content/landing.js'
 import { GUIDES } from '../src/content/guides.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -115,19 +115,19 @@ ${nav()}
   <p class="hero-wordmark"><span class="brand-mark">${MARK_SVG}</span>meet webwatch.</p>
   <h1 class="hero-pitch">Know the second your site goes down.</h1>
   <p class="hero-sub">Checks every 5 minutes, alerts you by email the moment something breaks, and tells you the second it's back.</p>
-  <a class="primary pill large" href="#" style="text-decoration:none;display:inline-flex">Start monitoring free</a>
-  <p class="tiny">Free for 1 site · Email alerts · No card required</p>
+  <a class="primary pill large" href="#" style="text-decoration:none;display:inline-flex">Start monitoring</a>
+  <p class="tiny">From $5/year for 2 sites · Email alerts · Cancel anytime</p>
 </section>
 <section class="features-section">
   <div class="section-head centered"><span class="eyebrow">Features</span><h2>Everything you need, nothing you don't.</h2></div>
   <div class="feature-grid">${features}</div>
 </section>
 <section class="pricing-section">
-  <div class="section-head centered"><span class="eyebrow">Pricing</span><h2>Simple pricing.</h2></div>
+  <div class="section-head centered"><span class="eyebrow">Pricing</span><h2>Simple yearly pricing.</h2></div>
   <div class="pricing-grid">
-    <div class="price-card"><span class="eyebrow">Free</span><div class="price-amount">$0</div><ul><li>1 website</li><li>Email alerts</li><li>5-minute checks</li></ul></div>
-    <div class="price-card"><span class="eyebrow">Pro <span class="badge-soon">Coming soon</span></span><div class="price-amount">$1<span>/site/mo</span></div><ul><li>Multiple websites</li><li>Slack alerts</li><li>Priority checks</li></ul></div>
+    ${PLANS.map((plan) => `<div class="price-card"><span class="eyebrow">${plan.name}${plan.id === 'pro' ? '<span class="badge-soon">Best value</span>' : ''}</span><div class="price-amount">$${plan.priceUsd}<span>/year</span></div><ul><li>${plan.sites} websites</li>${PLAN_FEATURES.slice(0, 3).map((f) => `<li>${f}</li>`).join('')}</ul></div>`).join('')}
   </div>
+  <p class="tiny centered">Billed yearly through Dodo Payments. Renews automatically, cancel anytime.</p>
 </section>
 <section class="guides-faq-section">
   <div class="guides-col"><span class="eyebrow">Guides</span><h2>How it works.</h2><div class="guides-list">${guideCards}</div><a class="view-all-link" href="/guides/">View all guides →</a></div>
@@ -147,7 +147,7 @@ function buildSoftwareAppJsonLd() {
     operatingSystem: 'Any (web-based)',
     url: SITE,
     description: 'WebWatch monitors websites and APIs for uptime, response time, and incidents, alerting you by email the moment something goes down.',
-    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD', description: 'Free plan: 1 website, 5-minute checks, email alerts' },
+    offers: PLANS.map((plan) => ({ '@type': 'Offer', name: plan.name, price: String(plan.priceUsd), priceCurrency: 'USD', description: `${plan.name}: ${plan.sites} websites, 5-minute checks, email alerts, billed yearly` })),
   }
 }
 
@@ -167,8 +167,8 @@ function patchIndexHtml() {
   const { scriptTag, styleTag } = readAssetTags()
   let html = readFileSync(join(DIST, 'index.html'), 'utf8')
   const head = headTags({
-    title: 'WebWatch — Free Website Uptime Monitor',
-    description: 'Know the second your site goes down. WebWatch checks your website or API every 5 minutes and emails you the moment something breaks. Free for 1 site.',
+    title: 'WebWatch — Simple Website Uptime Monitor from $5/year',
+    description: 'Know the second your site goes down. WebWatch checks your website or API every 5 minutes and emails you the moment something breaks. From $5/year.',
     canonical: `${SITE}/`,
     jsonLd: [buildSoftwareAppJsonLd(), buildFaqJsonLd()],
     styleTag,
@@ -208,7 +208,7 @@ ${nav()}
   </article>
   <div class="guide-cta">
     <p>Ready to stop checking manually?</p>
-    <a class="primary pill" href="/" style="text-decoration:none;display:inline-flex">Start monitoring free</a>
+    <a class="primary pill" href="/" style="text-decoration:none;display:inline-flex">Start monitoring</a>
   </div>
 </main>
 ${footer()}
@@ -267,7 +267,7 @@ ${nav()}
   <div class="prose">
     <h2>How this works</h2>
     <p>This tool sends a real HTTP request to the URL you enter directly from WebWatch's infrastructure — not from your browser or device — so it tells you whether a site is down for everyone, not just for you. It's the same check WebWatch runs automatically every 5, 10, or 15 minutes for monitored sites.</p>
-    <p>Want to know automatically, the moment it happens, instead of checking manually? <a href="/">Set up free monitoring</a> — one website, 5-minute checks, and email alerts, no card required.</p>
+    <p>Want to know automatically, the moment it happens, instead of checking manually? <a href="/">Set up monitoring</a> — 5-minute checks and email alerts, from $5 a year for 2 websites.</p>
     <p>Not sure if what you're seeing is downtime or just a slow response? Read <a href="/guides/how-to-check-if-a-website-is-down/">how to check if a website is down</a>.</p>
   </div>
 </main>
@@ -331,7 +331,7 @@ ${nav()}
     <h2>How this is calculated</h2>
     <p>Allowed downtime = total time in the period × (1 − uptime ÷ 100). A month is approximated as 30.44 days (365.25 ÷ 12) for this calculator.</p>
     <p>Want the full explanation of what these numbers mean in practice? Read <a href="/guides/what-does-99-9-percent-uptime-mean/">what does 99.9% uptime actually mean</a>.</p>
-    <p><a href="/">Monitor your own uptime for free</a> — WebWatch tracks a real, rolling 30-day uptime percentage for every site you add.</p>
+    <p><a href="/">Monitor your own uptime</a> — WebWatch tracks a real, rolling 30-day uptime percentage for every site you add.</p>
   </div>
 </main>
 ${footer()}

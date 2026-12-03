@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
-import { DEMO_STEPS, FEATURES, FAQS, GUIDE_TEASERS } from './content/landing'
+import { DEMO_STEPS, FEATURES, FAQS, GUIDE_TEASERS, PLANS, PLAN_FEATURES } from './content/landing'
 
 function cookieValue(name) {
   return document.cookie.split('; ').find((value) => value.startsWith(`${name}=`))?.slice(name.length + 1) || ''
@@ -238,23 +238,19 @@ function PricingSection({ onGetStarted }) {
     <section className="pricing-section" id="pricing">
       <div className="section-head centered">
         <span className="eyebrow">Pricing</span>
-        <h2>Simple pricing.</h2>
+        <h2>Simple yearly pricing.</h2>
       </div>
       <div className="pricing-grid">
-        <RevealCard className="price-card">
-          <span className="eyebrow">Free</span>
-          <div className="price-amount">$0</div>
-          <ul><li>1 website</li><li>Email alerts</li><li>5-minute checks</li></ul>
-          <button className="primary pill wide" onClick={() => onGetStarted('register')}>Start free</button>
-        </RevealCard>
-        <RevealCard className="price-card">
-          <span className="eyebrow">Pro <span className="badge-soon">Coming soon</span></span>
-          <div className="price-amount">$1<span>/site/mo</span></div>
-          <ul><li>Multiple websites</li><li>Slack alerts</li><li>Priority checks</li></ul>
-          <button className="secondary pill wide" disabled>Coming soon</button>
-        </RevealCard>
+        {PLANS.map((plan) => (
+          <RevealCard className="price-card" key={plan.id}>
+            <span className="eyebrow">{plan.name}{plan.id === 'pro' && <span className="badge-soon">Best value</span>}</span>
+            <div className="price-amount">${plan.priceUsd}<span>/year</span></div>
+            <ul><li>{plan.sites} websites</li>{PLAN_FEATURES.slice(0, 3).map((feature) => <li key={feature}>{feature}</li>)}</ul>
+            <button className={`${plan.id === 'pro' ? 'primary' : 'secondary'} pill wide`} onClick={() => onGetStarted('register')}>Choose {plan.name}</button>
+          </RevealCard>
+        ))}
       </div>
-      <p className="tiny centered">No credit card required for the free plan.</p>
+      <p className="tiny centered">Billed yearly through Dodo Payments. Renews automatically, cancel anytime.</p>
     </section>
   )
 }
@@ -320,8 +316,8 @@ function Landing({ onGetStarted, apiOnline }) {
           <a href="#pricing">Pricing</a>
           <button type="button" className="text-button" onClick={() => onGetStarted('login')}>Log in</button>
           <button type="button" className="primary pill nav-cta" onClick={() => onGetStarted('register')}>
-            <span className="cta-full">Start monitoring free</span>
-            <span className="cta-short">Start free</span>
+            <span className="cta-full">Start monitoring</span>
+            <span className="cta-short">Get started</span>
           </button>
         </nav>
       </header>
@@ -332,8 +328,8 @@ function Landing({ onGetStarted, apiOnline }) {
         <p className="hero-wordmark"><span className="brand-mark"><WebWatchMark /></span>meet webwatch.</p>
         <h1 className="hero-pitch">Know the second your site goes down.</h1>
         <p className="hero-sub">Checks every 5 minutes, alerts you by email the moment something breaks, and tells you the second it&apos;s back.</p>
-        <button type="button" className="primary pill large" onClick={() => onGetStarted('register')}>Start monitoring free</button>
-        <p className="tiny">Free for 1 site · Email alerts · No card required</p>
+        <button type="button" className="primary pill large" onClick={() => onGetStarted('register')}>Start monitoring</button>
+        <p className="tiny">From $5/year for 2 sites · Email alerts · Cancel anytime</p>
         <p className="tiny mobile-login-link">Already have an account? <button type="button" onClick={() => onGetStarted('login')}>Log in</button></p>
         <div className={`hero-preview reveal ${heroVisible ? 'is-visible' : ''}`}><MockBrowser status="up" /></div>
       </section>
@@ -489,70 +485,101 @@ function AccountAction({ type, token, apiOnline, onAuthenticated, onDone }) {
 
 /* ---------- Dashboard ---------- */
 
-function DodoCheckoutModal({ open, onClose }) {
-  const [checkoutLoading, setCheckoutLoading] = useState(false)
+function PlanPickerModal({ open, onClose, billingSummary, onChanged }) {
+  const [loadingPlan, setLoadingPlan] = useState('')
   const [error, setError] = useState('')
-  const [quantity, setQuantity] = useState(1)
 
   if (!open) return null
+  const plans = billingSummary?.plans?.length ? billingSummary.plans : PLANS
+  const currentPlan = billingSummary?.paid ? billingSummary.plan : null
 
-  async function handleCheckout() {
-    setCheckoutLoading(true)
+  async function choose(planId) {
+    setLoadingPlan(planId)
     setError('')
     try {
-      const data = await api('/api/billing/create-checkout', {
-        method: 'POST',
-        body: JSON.stringify({ quantity }),
-      })
-
-      if (data.checkoutUrl) {
-        window.location.href = data.checkoutUrl
-      } else {
-        throw new Error('Could not initiate checkout session')
-      }
+      const data = await api('/api/billing/create-checkout', { method: 'POST', body: JSON.stringify({ plan: planId }) })
+      if (data.checkoutUrl) { window.location.assign(data.checkoutUrl); return }
+      if (data.changed) { onChanged?.(data.message); onClose(); return }
+      throw new Error('Could not start checkout. Please try again.')
     } catch (err) {
       setError(err.message)
-      setCheckoutLoading(false)
+      setLoadingPlan('')
     }
   }
 
   return (
     <div className="modal-backdrop" role="presentation">
-      <section className="modal checkout-modal" role="dialog" aria-modal="true">
+      <section className="modal checkout-modal plan-picker" role="dialog" aria-modal="true" aria-labelledby="plan-picker-title">
         <button className="icon-button close" onClick={onClose} aria-label="Close">×</button>
-        <span className="eyebrow">WebWatch monitoring plan</span>
-        <h2>Choose your website slots</h2>
+        <span className="eyebrow">WebWatch plans</span>
+        <h2 id="plan-picker-title">{currentPlan ? 'Change your plan' : 'Choose a plan to start monitoring'}</h2>
+        <p className="subtle">Billed yearly through Dodo Payments. Renews automatically, and you can cancel anytime.</p>
 
-        <label>
-          Websites to monitor
-          <select value={quantity} onChange={(event) => setQuantity(Number(event.target.value))}>
-            {[1, 2, 3, 4, 5, 10].map((value) => <option key={value} value={value}>{value} website{value === 1 ? '' : 's'}</option>)}
-          </select>
-        </label>
-
-        <div className="price-hero">
-          <div className="price-val">${(quantity * 1).toFixed(2)} <span>USD / month</span></div>
-          <p className="price-sub">${quantity}/month for {quantity} website{quantity === 1 ? '' : 's'} · cancel anytime</p>
+        <div className="plan-options">
+          {plans.map((plan) => (
+            <div className={`plan-option ${plan.id === 'pro' ? 'featured' : ''}`} key={plan.id}>
+              <div className="plan-option-head">
+                <span className="eyebrow">{plan.name}{plan.id === 'pro' && <span className="badge-soon">Best value</span>}</span>
+                <div className="price-amount">${plan.priceUsd}<span>/year</span></div>
+                <p className="price-sub">{plan.sites} websites · ${(plan.priceUsd / plan.sites).toFixed(2)} per site</p>
+              </div>
+              <button className={`${plan.id === 'pro' ? 'primary' : 'secondary'} pill wide`} onClick={() => choose(plan.id)} disabled={Boolean(loadingPlan) || currentPlan === plan.id}>
+                {currentPlan === plan.id ? 'Current plan' : loadingPlan === plan.id ? 'Opening checkout…' : currentPlan ? `Switch to ${plan.name}` : `Choose ${plan.name}`}
+              </button>
+            </div>
+          ))}
         </div>
 
         <ul className="checkout-features">
-          <li><i>✓</i> 24/7 Uptime checks every 5 minutes</li>
-          <li><i>✓</i> Instant email alerts on downtime</li>
-          <li><i>✓</i> 30-day response time & incident tracking</li>
-          <li><i>✓</i> Secure payment via Dodo Payments</li>
+          {PLAN_FEATURES.map((feature) => <li key={feature}><i>✓</i> {feature}</li>)}
         </ul>
 
         {error && <p className="form-error">{error}</p>}
-
-        <button className="primary pill wide" onClick={handleCheckout} disabled={checkoutLoading}>
-          {checkoutLoading ? 'Preparing Dodo Checkout…' : `Continue to secure checkout · $${quantity}/month`}
-        </button>
-
-        <div className="dodo-badge">
-          <span>🔒 Secured by Dodo Payments MoR</span>
-        </div>
+        <div className="dodo-badge"><span>🔒 Secure checkout by Dodo Payments</span></div>
       </section>
     </div>
+  )
+}
+
+function BillingPanel({ billingSummary, onChoosePlan }) {
+  const [opening, setOpening] = useState(false)
+  const [error, setError] = useState('')
+  if (!billingSummary) return null
+
+  async function manage() {
+    setOpening(true)
+    setError('')
+    try {
+      const data = await api('/api/billing/portal', { method: 'POST' })
+      window.location.assign(data.url)
+    } catch (err) {
+      setError(err.message)
+      setOpening(false)
+    }
+  }
+
+  const { plan, planName, paid, renewsAt, cancelAtPeriodEnd, planStatus, monitorLimit, activeMonitorsCount, canManageBilling } = billingSummary
+  const renewal = renewsAt ? new Date(renewsAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : null
+  const detail = !plan ? 'No plan yet. Choose one to start monitoring.'
+    : !paid ? `Early access: ${monitorLimit} website free, as a thank-you for joining early.`
+      : planStatus === 'past_due' ? 'Your last payment failed. Update your card to keep monitoring.'
+        : cancelAtPeriodEnd ? `Cancelled. Monitoring stops on ${renewal}.`
+          : renewal ? `Renews on ${renewal}.` : 'Active.'
+
+  return (
+    <section className="billing-panel" id="billing">
+      <div>
+        <span className="eyebrow">Plan</span>
+        <h2>{planName || 'No plan'} <small>{activeMonitorsCount} of {monitorLimit} websites used</small></h2>
+        <p className={planStatus === 'past_due' ? 'down-text' : 'subtle'}>{detail}</p>
+        {error && <p className="form-error">{error}</p>}
+      </div>
+      <div className="billing-actions">
+        {plan !== 'pro' && <button className="primary pill" onClick={onChoosePlan}>{paid ? 'Upgrade to Pro' : 'Choose a plan'}</button>}
+        {paid && plan === 'pro' && <button className="secondary pill" onClick={onChoosePlan}>Change plan</button>}
+        {canManageBilling && <button className="secondary pill" onClick={manage} disabled={opening}>{opening ? 'Opening…' : 'Manage billing'}</button>}
+      </div>
+    </section>
   )
 }
 
@@ -563,21 +590,8 @@ function AddMonitor({ user, billingSummary, onCreated, onRefreshBilling }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  const availableSlots = billingSummary ? billingSummary.availableSlots : 1
-  const billingEnabled = billingSummary?.billingEnabled === true
-  const freeLimitReached = !billingEnabled && availableSlots <= 0
-
-  function handleOpenClick() {
-    if (freeLimitReached) {
-      setError('The free launch plan includes one website. The $1 plan with two websites and Slack alerts is coming soon.')
-      return
-    }
-    if (availableSlots <= 0 && billingEnabled) {
-      setShowPaywall(true)
-    } else {
-      setOpen(true)
-    }
-  }
+  const availableSlots = billingSummary ? billingSummary.availableSlots : 0
+  const atProLimit = billingSummary?.plan === 'pro' && availableSlots <= 0
 
   async function submit(event) {
     event.preventDefault()
@@ -604,20 +618,18 @@ function AddMonitor({ user, billingSummary, onCreated, onRefreshBilling }) {
   return (
     <>
       <div className="dashboard-cta-row">
-        {freeLimitReached ? (
-          <button className="secondary pill" disabled>Free website limit reached</button>
-        ) : availableSlots === 0 && billingEnabled ? (
-          <button className="primary pill" onClick={() => setShowPaywall(true)}>
-            + Add a website slot ($1/month)
-          </button>
+        {atProLimit ? (
+          <button className="secondary pill" disabled>All 5 websites in use</button>
+        ) : availableSlots > 0 ? (
+          <button className="primary pill" onClick={() => setOpen(true)}>+ Add monitor</button>
         ) : (
-          <button className="primary pill" onClick={handleOpenClick}>
-            + Add monitor
+          <button className="primary pill" onClick={() => setShowPaywall(true)}>
+            {billingSummary?.plan ? '+ Upgrade for more websites' : '+ Choose a plan'}
           </button>
         )}
       </div>
 
-      <DodoCheckoutModal open={showPaywall} onClose={() => setShowPaywall(false)} user={user} />
+      <PlanPickerModal open={showPaywall} onClose={() => setShowPaywall(false)} billingSummary={billingSummary} onChanged={onRefreshBilling} />
 
       {open && (
         <div className="modal-backdrop" role="presentation">
@@ -717,7 +729,7 @@ function MonitorCard({ monitor, busy, onCheck, onTestAlert, onToggle, onDelete, 
   )
 }
 
-function IntegrationsPanel({ billingEnabled }) {
+function IntegrationsPanel({ slackEnabled: billingEnabled }) {
   const [slack, setSlack] = useState(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -754,8 +766,8 @@ function IntegrationsPanel({ billingEnabled }) {
 
   return (
     <section className="integrations-panel" id="integrations">
-      <div className="integration-heading"><div><span className="eyebrow">Your alert channels</span><h2>Integrations</h2><p>{billingEnabled ? 'Connect Slack, choose a channel, and WebWatch will deliver alerts there.' : 'Email alerts are included in the free launch plan.'}</p></div>{billingEnabled && slack?.configured && <span className="status-badge up">Slack connected</span>}</div>
-      {!billingEnabled ? <div className="integration-connected"><span>Slack alerts and two monitored websites will be available in the upcoming $1/month plan.</span></div> : loading ? <p className="subtle">Loading integrations…</p> : slack?.configured ? <div className="integration-connected"><span>Slack alerts are on for your monitors.</span><button className="text-button danger" onClick={remove} disabled={saving}>{saving ? 'Working…' : 'Disconnect Slack'}</button></div> : (
+      <div className="integration-heading"><div><span className="eyebrow">Your alert channels</span><h2>Integrations</h2><p>{billingEnabled ? 'Connect Slack, choose a channel, and WebWatch will deliver alerts there.' : 'Email alerts are included with every plan.'}</p></div>{billingEnabled && slack?.configured && <span className="status-badge up">Slack connected</span>}</div>
+      {!billingEnabled ? <div className="integration-connected"><span>Slack alerts are coming soon.</span></div> : loading ? <p className="subtle">Loading integrations…</p> : slack?.configured ? <div className="integration-connected"><span>Slack alerts are on for your monitors.</span><button className="text-button danger" onClick={remove} disabled={saving}>{saving ? 'Working…' : 'Disconnect Slack'}</button></div> : (
         <div className="integration-form"><div><b>Slack</b><p>Authorize WebWatch, then select the channel that should receive your alerts.</p></div><button type="button" className="primary pill" onClick={connect} disabled={saving}>{saving ? 'Opening Slack…' : 'Connect Slack'}</button></div>
       )}
       {billingEnabled && !slack?.configured && <p className="subtle">No webhook URL to copy or share.</p>}
@@ -857,7 +869,7 @@ function Dashboard({ user, onLogout, apiOnline }) {
     action(monitor.id, () => api(`/api/monitors/${monitor.id}`, { method: 'DELETE' }))
   }
 
-  const billingEnabled = billingSummary?.billingEnabled === true
+  const slackEnabled = billingSummary?.slackEnabled === true
   const availableSlots = billingSummary ? billingSummary.availableSlots : 0
 
   return (
@@ -901,7 +913,9 @@ function Dashboard({ user, onLogout, apiOnline }) {
         {error && <p className="page-error">{error}</p>}
         {notice && <p className="form-success page-notice">{notice}</p>}
 
-        <IntegrationsPanel billingEnabled={billingEnabled} />
+        <BillingPanel billingSummary={billingSummary} onChoosePlan={() => setShowBuyModal(true)} />
+
+        <IntegrationsPanel slackEnabled={slackEnabled} />
 
         <section className="monitor-list" id="monitors">
           {loading && <div className="empty-state"><span className="spinner dark-spinner" /><h2>Loading monitors…</h2></div>}
@@ -910,15 +924,13 @@ function Dashboard({ user, onLogout, apiOnline }) {
             <div className="empty-state">
               <span className="empty-icon"><WebWatchMark /></span>
               <h2>Nothing to watch yet</h2>
-              <p>{billingEnabled ? (availableSlots > 0 ? 'Add a website when you are ready.' : 'Buy a website slot to begin monitoring.') : 'Your first website is free and includes email alerts.'}</p>
+              <p>{availableSlots > 0 ? 'Add a website when you are ready.' : 'Choose a plan to start monitoring: Starter is $5/year for 2 websites, Pro is $10/year for 5.'}</p>
               <div className="empty-state-cta">
-                {!billingEnabled || availableSlots > 0 ? (
+                {availableSlots > 0 ? (
                   <AddMonitor user={user} billingSummary={billingSummary} onCreated={(monitor) => setMonitors((current) => [monitor, ...current])} onRefreshBilling={() => loadData(true)} />
-                ) : billingEnabled ? (
-                  <button className="primary pill" onClick={() => setShowBuyModal(true)}>
-                    + Add a website slot ($1/month)
-                  </button>
-                ) : null}
+                ) : (
+                  <button className="primary pill" onClick={() => setShowBuyModal(true)}>Choose a plan</button>
+                )}
               </div>
             </div>
           )}
@@ -930,7 +942,7 @@ function Dashboard({ user, onLogout, apiOnline }) {
       </main>
 
       {historyMonitor && <HistoryPanel monitor={historyMonitor} onClose={() => setHistoryMonitor(null)} />}
-      <DodoCheckoutModal open={showBuyModal} onClose={() => setShowBuyModal(false)} user={user} />
+      <PlanPickerModal open={showBuyModal} onClose={() => setShowBuyModal(false)} billingSummary={billingSummary} onChanged={(message) => { setNotice(message); loadData(true) }} />
     </div>
   )
 }
@@ -972,6 +984,11 @@ function App() {
 
     // Check for Dodo Payments return query params
     const params = new URLSearchParams(window.location.search)
+    if (params.get('payment') === 'cancelled') {
+      // oxlint-disable-next-line react/set-state-in-effect -- one-time toast from the checkout redirect
+      setPaymentToast('Checkout cancelled. You have not been charged.')
+      window.history.replaceState({}, document.title, window.location.pathname)
+    }
     if (params.get('payment') === 'return') {
       const paymentId = params.get('payment_id')
 
@@ -981,9 +998,9 @@ function App() {
       })
         .then((res) => {
           if (res.fulfilled) {
-            setPaymentToast('⚡ Payment successful! Your website slot is unlocked.')
+            setPaymentToast(`⚡ Payment successful! Your ${res.planName || 'new'} plan is active.`)
           } else {
-            setPaymentToast('Payment is processing. Your slot will appear after confirmation.')
+            setPaymentToast('Payment is processing. Your plan activates as soon as Dodo confirms it, usually within a minute.')
           }
         })
         .catch(() => {
