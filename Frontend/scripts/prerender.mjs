@@ -124,10 +124,10 @@ ${nav()}
 </section>
 <section class="pricing-section">
   <div class="section-head centered"><span class="eyebrow">Pricing</span><h2>Simple yearly pricing.</h2></div>
-  <div class="pricing-grid">
-    ${PLANS.map((plan) => `<div class="price-card"><span class="eyebrow">${plan.name}${plan.id === 'pro' ? '<span class="badge-soon">Best value</span>' : ''}</span><div class="price-amount">$${plan.priceUsd}<span>/year</span></div><ul><li>${plan.sites} websites</li>${PLAN_FEATURES.slice(0, 3).map((f) => `<li>${f}</li>`).join('')}</ul></div>`).join('')}
+  <div class="plan-cards">
+    ${PLANS.map((plan) => `<article class="plan-card${plan.featured ? ' featured' : ''}"><div class="plan-card-head"><h3>${plan.name}</h3>${plan.featured ? '<span class="plan-card-badge">Best value</span>' : ''}</div><div class="plan-card-price"><strong>$${plan.priceUsd}</strong><span>/year</span></div><p class="plan-card-tagline">${plan.tagline}</p><ul>${[`Monitor ${plan.sites} websites`, ...PLAN_FEATURES.slice(0, 3)].map((f) => `<li><svg class="plan-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>${f}</li>`).join('')}</ul></article>`).join('')}
   </div>
-  <p class="tiny centered">Billed yearly through Dodo Payments. Renews automatically, cancel anytime.</p>
+  <p class="plan-cards-note">Billed yearly through Dodo Payments. Renews automatically, cancel anytime.</p>
 </section>
 <section class="guides-faq-section">
   <div class="guides-col"><span class="eyebrow">Guides</span><h2>How it works.</h2><div class="guides-list">${guideCards}</div><a class="view-all-link" href="/guides/">View all guides →</a></div>

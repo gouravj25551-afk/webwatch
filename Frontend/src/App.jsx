@@ -240,19 +240,61 @@ function PricingSection({ onGetStarted }) {
         <span className="eyebrow">Pricing</span>
         <h2>Simple yearly pricing.</h2>
       </div>
-      <div className="pricing-grid">
-        {PLANS.map((plan) => (
-          <RevealCard className="price-card" key={plan.id}>
-            <span className="eyebrow">{plan.name}{plan.id === 'pro' && <span className="badge-soon">Best value</span>}</span>
-            <div className="price-amount">${plan.priceUsd}<span>/year</span></div>
-            <ul><li>{plan.sites} websites</li>{PLAN_FEATURES.slice(0, 3).map((feature) => <li key={feature}>{feature}</li>)}</ul>
-            <button className={`${plan.id === 'pro' ? 'primary' : 'secondary'} pill wide`} onClick={() => onGetStarted('register')}>Choose {plan.name}</button>
-          </RevealCard>
-        ))}
-      </div>
-      <p className="tiny centered">Billed yearly through Dodo Payments. Renews automatically, cancel anytime.</p>
+      <PlanCards onChoose={() => onGetStarted('register')} />
     </section>
   )
+}
+
+function CheckIcon() {
+  return <svg className="plan-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+}
+
+// The two plans side by side, used on the landing page, the dashboard and the plan picker.
+function PlanCards({ onChoose, currentPlan = null, loadingPlan = '' }) {
+  return (
+    <>
+      <div className="plan-cards">
+        {PLANS.map((plan) => {
+          const isCurrent = currentPlan === plan.id
+          const label = isCurrent ? 'Current plan'
+            : loadingPlan === plan.id ? 'Opening checkout…'
+              : currentPlan ? `Switch to ${plan.name}` : `Get ${plan.name} for $${plan.priceUsd}`
+          return (
+            <article className={`plan-card${plan.featured ? ' featured' : ''}`} key={plan.id}>
+              <div className="plan-card-head"><h3>{plan.name}</h3>{plan.featured && <span className="plan-card-badge">Best value</span>}</div>
+              <div className="plan-card-price"><strong>${plan.priceUsd}</strong><span>/year</span></div>
+              <p className="plan-card-tagline">{plan.tagline}</p>
+              <ul>{[`Monitor ${plan.sites} websites`, ...PLAN_FEATURES.slice(0, 3)].map((feature) => <li key={feature}><CheckIcon />{feature}</li>)}</ul>
+              <button type="button" className="plan-card-button" onClick={() => onChoose(plan.id)} disabled={Boolean(loadingPlan) || isCurrent}>{label}</button>
+            </article>
+          )
+        })}
+      </div>
+      <p className="plan-cards-note">Billed yearly through Dodo Payments. Renews automatically, cancel anytime.</p>
+    </>
+  )
+}
+
+// Starts Dodo checkout for a plan, or switches plans in place when the user already pays.
+function useCheckout(onChanged) {
+  const [loadingPlan, setLoadingPlan] = useState('')
+  const [error, setError] = useState('')
+
+  async function choose(planId) {
+    setLoadingPlan(planId)
+    setError('')
+    try {
+      const data = await api('/api/billing/create-checkout', { method: 'POST', body: JSON.stringify({ plan: planId }) })
+      if (data.checkoutUrl) { window.location.assign(data.checkoutUrl); return }
+      if (data.changed) { setLoadingPlan(''); onChanged?.(data.message); return }
+      throw new Error('Could not start checkout. Please try again.')
+    } catch (err) {
+      setError(err.message)
+      setLoadingPlan('')
+    }
+  }
+
+  return { loadingPlan, error, choose }
 }
 
 function GuidesAndFaq() {
@@ -486,26 +528,10 @@ function AccountAction({ type, token, apiOnline, onAuthenticated, onDone }) {
 /* ---------- Dashboard ---------- */
 
 function PlanPickerModal({ open, onClose, billingSummary, onChanged }) {
-  const [loadingPlan, setLoadingPlan] = useState('')
-  const [error, setError] = useState('')
+  const { loadingPlan, error, choose } = useCheckout((message) => { onChanged?.(message); onClose() })
 
   if (!open) return null
-  const plans = billingSummary?.plans?.length ? billingSummary.plans : PLANS
   const currentPlan = billingSummary?.paid ? billingSummary.plan : null
-
-  async function choose(planId) {
-    setLoadingPlan(planId)
-    setError('')
-    try {
-      const data = await api('/api/billing/create-checkout', { method: 'POST', body: JSON.stringify({ plan: planId }) })
-      if (data.checkoutUrl) { window.location.assign(data.checkoutUrl); return }
-      if (data.changed) { onChanged?.(data.message); onClose(); return }
-      throw new Error('Could not start checkout. Please try again.')
-    } catch (err) {
-      setError(err.message)
-      setLoadingPlan('')
-    }
-  }
 
   return (
     <div className="modal-backdrop" role="presentation">
@@ -513,26 +539,8 @@ function PlanPickerModal({ open, onClose, billingSummary, onChanged }) {
         <button className="icon-button close" onClick={onClose} aria-label="Close">×</button>
         <span className="eyebrow">WebWatch plans</span>
         <h2 id="plan-picker-title">{currentPlan ? 'Change your plan' : 'Choose a plan to start monitoring'}</h2>
-        <p className="subtle">Billed yearly through Dodo Payments. Renews automatically, and you can cancel anytime.</p>
 
-        <div className="plan-options">
-          {plans.map((plan) => (
-            <div className={`plan-option ${plan.id === 'pro' ? 'featured' : ''}`} key={plan.id}>
-              <div className="plan-option-head">
-                <span className="eyebrow">{plan.name}{plan.id === 'pro' && <span className="badge-soon">Best value</span>}</span>
-                <div className="price-amount">${plan.priceUsd}<span>/year</span></div>
-                <p className="price-sub">{plan.sites} websites · ${(plan.priceUsd / plan.sites).toFixed(2)} per site</p>
-              </div>
-              <button className={`${plan.id === 'pro' ? 'primary' : 'secondary'} pill wide`} onClick={() => choose(plan.id)} disabled={Boolean(loadingPlan) || currentPlan === plan.id}>
-                {currentPlan === plan.id ? 'Current plan' : loadingPlan === plan.id ? 'Opening checkout…' : currentPlan ? `Switch to ${plan.name}` : `Choose ${plan.name}`}
-              </button>
-            </div>
-          ))}
-        </div>
-
-        <ul className="checkout-features">
-          {PLAN_FEATURES.map((feature) => <li key={feature}><i>✓</i> {feature}</li>)}
-        </ul>
+        <PlanCards onChoose={choose} currentPlan={currentPlan} loadingPlan={loadingPlan} />
 
         {error && <p className="form-error">{error}</p>}
         <div className="dodo-badge"><span>🔒 Secure checkout by Dodo Payments</span></div>
@@ -832,6 +840,7 @@ function Dashboard({ user, onLogout, apiOnline }) {
   const [historyMonitor, setHistoryMonitor] = useState(null)
   const [showBuyModal, setShowBuyModal] = useState(false)
   const [notice, setNotice] = useState('')
+  const checkout = useCheckout((message) => { setNotice(message); loadData(true) })
 
   async function loadData(silent = false) {
     if (!silent) setLoading(true)
@@ -933,17 +942,23 @@ function Dashboard({ user, onLogout, apiOnline }) {
         <section className="monitor-list" id="monitors">
           {loading && <div className="empty-state"><span className="spinner dark-spinner" /><h2>Loading monitors…</h2></div>}
 
-          {!loading && !monitors.length && (
+          {!loading && !monitors.length && billingSummary?.monitorLimit === 0 && (
+            <div className="plan-empty">
+              <span className="eyebrow">Get started</span>
+              <h2>Pick a plan to start monitoring.</h2>
+              <p className="subtle">Add your websites right after checkout.</p>
+              <PlanCards onChoose={checkout.choose} loadingPlan={checkout.loadingPlan} />
+              {checkout.error && <p className="form-error">{checkout.error}</p>}
+            </div>
+          )}
+
+          {!loading && !monitors.length && availableSlots > 0 && (
             <div className="empty-state">
               <span className="empty-icon"><WebWatchMark /></span>
               <h2>Nothing to watch yet</h2>
-              <p>{availableSlots > 0 ? 'Add a website when you are ready.' : 'Choose a plan to start monitoring: Starter is $5/year for 2 websites, Pro is $10/year for 5.'}</p>
+              <p>Add a website when you are ready.</p>
               <div className="empty-state-cta">
-                {availableSlots > 0 ? (
-                  <AddMonitor user={user} billingSummary={billingSummary} onCreated={(monitor) => setMonitors((current) => [monitor, ...current])} onRefreshBilling={() => loadData(true)} />
-                ) : (
-                  <button className="primary pill" onClick={() => setShowBuyModal(true)}>Choose a plan</button>
-                )}
+                <AddMonitor user={user} billingSummary={billingSummary} onCreated={(monitor) => setMonitors((current) => [monitor, ...current])} onRefreshBilling={() => loadData(true)} />
               </div>
             </div>
           )}
