@@ -229,6 +229,7 @@ input:focus, select:focus { border-color: var(--up); box-shadow: 0 0 0 4px var(-
 .plan-card li:last-child { border-bottom: 0; }
 .plan-card.featured ul, .plan-card.featured li { border-color: rgba(255, 255, 255, .12); }
 .plan-check { flex-shrink: 0; width: 16px; height: 16px; color: var(--up); }
+.plan-card li.plan-extra { font-weight: 700; }
 .plan-card.featured .plan-check { color: #4ade80; }
 .plan-card-button { width: 100%; padding: 17px 20px; border: 0; border-radius: 999px; color: #fff; background: #111; font: 600 16px/1 var(--font); cursor: pointer; transition: transform .15s ease, opacity .15s ease; }
 .plan-card-button:hover:not(:disabled) { transform: translateY(-1px); }
@@ -333,6 +334,18 @@ input:focus, select:focus { border-color: var(--up); box-shadow: 0 0 0 4px var(-
 .alert-channel p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
 .channel-tag { flex-shrink: 0; padding: 5px 10px; border-radius: 999px; color: var(--muted); background: var(--soft); font-size: 10px; font-weight: 700; text-transform: uppercase; }
 .channel-tag.active { color: var(--up); background: var(--up-soft); }
+.channel-tag.pro { color: var(--ink); background: var(--soft); border: 1px solid var(--line); }
+.channel-actions { flex-shrink: 0; display: flex; align-items: center; gap: 10px; }
+.team-channel { display: block; }
+.team-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.team-list { margin: 12px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.team-list li { padding: 10px 0; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.team-list li:last-child { border-bottom: 0; }
+.team-email { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-list small { font-size: 12px; }
+.team-form { margin-top: 12px; display: flex; gap: 10px; }
+.team-form input { flex: 1; min-width: 0; }
+@media (max-width: 560px) { .team-form { flex-direction: column; } .team-list li { flex-wrap: wrap; } }
 
 .monitor-list { display: grid; gap: 12px; }
 .monitor-card { overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: var(--shadow-card); }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
-import { DEMO_STEPS, FEATURES, FAQS, GUIDE_TEASERS, PLANS, PLAN_FEATURES } from './content/landing'
+import { DEMO_STEPS, FEATURES, FAQS, GUIDE_TEASERS, PLANS, planFeatures } from './content/landing'
 
 function cookieValue(name) {
   return document.cookie.split('; ').find((value) => value.startsWith(`${name}=`))?.slice(name.length + 1) || ''
@@ -264,7 +264,7 @@ function PlanCards({ onChoose, currentPlan = null, loadingPlan = '' }) {
               <div className="plan-card-head"><h3>{plan.name}</h3>{plan.featured && <span className="plan-card-badge">Best value</span>}</div>
               <div className="plan-card-price"><strong>${plan.priceUsd}</strong><span>/year</span></div>
               <p className="plan-card-tagline">{plan.tagline}</p>
-              <ul>{[`Monitor ${plan.sites} websites`, ...PLAN_FEATURES.slice(0, 3)].map((feature) => <li key={feature}><CheckIcon />{feature}</li>)}</ul>
+              <ul>{planFeatures(plan).map((feature) => <li key={feature.text} className={feature.highlight ? 'plan-extra' : undefined}><CheckIcon />{feature.text}</li>)}</ul>
               <button type="button" className="plan-card-button" onClick={() => onChoose(plan.id)} disabled={Boolean(loadingPlan) || isCurrent}>{label}</button>
             </article>
           )
@@ -462,13 +462,15 @@ function AuthScreen({ onAuthenticated, onBack, apiOnline, accountEmailsEnabled, 
 function AccountAction({ type, token, apiOnline, onAuthenticated, onDone }) {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [loading, setLoading] = useState(type === 'verify' || type === 'alertVerify')
+  const isLinkCheck = type === 'verify' || type === 'alertVerify' || type === 'teamVerify'
+  const [loading, setLoading] = useState(isLinkCheck)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
 
   useEffect(() => {
-    if (type !== 'verify' && type !== 'alertVerify') return
-    api(type === 'alertVerify' ? '/api/monitors/verify-alert-email' : '/api/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }) })
+    if (!isLinkCheck) return
+    const endpoint = { verify: '/api/auth/verify-email', alertVerify: '/api/monitors/verify-alert-email', teamVerify: '/api/team-alerts/verify' }[type]
+    api(endpoint, { method: 'POST', body: JSON.stringify({ token }) })
       .then((data) => {
         setMessage(data.message)
         if (data.user) onAuthenticated(data.user)
@@ -476,7 +478,7 @@ function AccountAction({ type, token, apiOnline, onAuthenticated, onDone }) {
       })
       .catch((requestError) => setError(requestError.message))
       .finally(() => setLoading(false))
-  }, [type, token, onAuthenticated])
+  }, [type, token, onAuthenticated, isLinkCheck])
 
   async function resetPassword(event) {
     event.preventDefault()
@@ -506,9 +508,9 @@ function AccountAction({ type, token, apiOnline, onAuthenticated, onDone }) {
       <header className="landing-nav"><div className="brand"><span className="brand-mark"><WebWatchMark /></span><span>webwatch</span></div><span className={`api-pill ${apiOnline ? 'online' : 'offline'}`}><i />{apiOnline ? 'API online' : 'API offline'}</span></header>
       <main className="account-action-layout">
         <section className="auth-card account-action-card">
-          <span className="eyebrow">Account security</span>
-          <h2>{type === 'verify' ? 'Verifying your email' : type === 'alertVerify' ? 'Confirming alert email' : 'Choose a new password'}</h2>
-          {(type === 'verify' || type === 'alertVerify') && loading && <p className="subtle">Checking your secure link…</p>}
+          <span className="eyebrow">{type === 'teamVerify' ? 'Team alerts' : 'Account security'}</span>
+          <h2>{type === 'verify' ? 'Verifying your email' : type === 'alertVerify' ? 'Confirming alert email' : type === 'teamVerify' ? (message ? "You're on the alert list" : 'Confirming team alerts') : 'Choose a new password'}</h2>
+          {isLinkCheck && loading && <p className="subtle">Checking your secure link…</p>}
           {type === 'reset' && !message && (
             <form onSubmit={resetPassword}>
               <label>New password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} minLength="10" maxLength="72" required /></label>
@@ -517,7 +519,8 @@ function AccountAction({ type, token, apiOnline, onAuthenticated, onDone }) {
             </form>
           )}
           {error && <p className="form-error">{error}</p>}
-          {message && <p className="form-success">{message}{type === 'alertVerify' ? '' : ' Opening your dashboard…'}</p>}
+          {message && <p className="form-success">{message}{type === 'alertVerify' || type === 'teamVerify' ? '' : ' Opening your dashboard…'}</p>}
+          {message && type === 'teamVerify' && <button className="auth-link" onClick={onDone}>Continue to WebWatch</button>}
           {error && <button className="auth-link" onClick={onDone}>Back to login</button>}
         </section>
       </main>
@@ -745,7 +748,88 @@ function MonitorCard({ monitor, busy, onCheck, onTestAlert, onToggle, onDelete, 
   )
 }
 
-function IntegrationsPanel({ slackEnabled: billingEnabled }) {
+// Pro: teammates who get every alert once they confirm by email. Other plans see an upgrade prompt.
+function TeamAlerts({ billingSummary, onChoosePlan }) {
+  const isPro = billingSummary?.paid === true && billingSummary?.plan === 'pro'
+  const [team, setTeam] = useState({ allowed: 0, recipients: [] })
+  const [email, setEmail] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+
+  const load = useCallback(async () => {
+    try {
+      const data = await api('/api/team-alerts')
+      setTeam({ allowed: data.allowed, recipients: data.recipients })
+    } catch (requestError) { setError(requestError.message) }
+  }, [])
+
+  useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- load remote team list once the plan is known
+    if (isPro) load()
+  }, [isPro, load])
+
+  async function invite(address) {
+    setBusy(true); setError(''); setMessage('')
+    try {
+      const data = await api('/api/team-alerts', { method: 'POST', body: JSON.stringify({ email: address }) })
+      setMessage(data.message)
+      setEmail('')
+      await load()
+    } catch (requestError) { setError(requestError.message) } finally { setBusy(false) }
+  }
+
+  async function remove(recipient) {
+    if (!window.confirm(`Stop sending alerts to ${recipient.email}?`)) return
+    setBusy(true); setError(''); setMessage('')
+    try {
+      await api(`/api/team-alerts/${recipient.id}`, { method: 'DELETE' })
+      await load()
+    } catch (requestError) { setError(requestError.message) } finally { setBusy(false) }
+  }
+
+  if (!isPro) {
+    return (
+      <div className="alert-channel">
+        <div><b>Team alerts</b><p>Send every alert to up to 4 teammates too, so nobody misses an outage.</p></div>
+        <div className="channel-actions"><span className="channel-tag pro">Pro</span><button type="button" className="secondary pill" onClick={onChoosePlan}>Upgrade</button></div>
+      </div>
+    )
+  }
+
+  const used = team.recipients.length
+  const anyConfirmed = team.recipients.some((recipient) => recipient.verified)
+  return (
+    <div className="alert-channel team-channel">
+      <div className="team-head">
+        <div><b>Team alerts</b><p>{used ? `${used} of ${team.allowed} teammates. Each one confirms by email before their alerts start.` : `Add up to ${team.allowed} teammates. They get every alert once they confirm by email.`}</p></div>
+        <span className={`channel-tag${anyConfirmed ? ' active' : ' pro'}`}>{anyConfirmed ? 'Active' : 'Pro'}</span>
+      </div>
+      {used > 0 && (
+        <ul className="team-list">
+          {team.recipients.map((recipient) => (
+            <li key={recipient.id}>
+              <span className="team-email">{recipient.email}</span>
+              <small className={recipient.verified ? 'up-text' : 'subtle'}>{recipient.verified ? 'Confirmed' : 'Waiting for confirmation'}</small>
+              {!recipient.verified && <button type="button" className="text-button" onClick={() => invite(recipient.email)} disabled={busy}>Resend</button>}
+              <button type="button" className="text-button danger" onClick={() => remove(recipient)} disabled={busy}>Remove</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {used < team.allowed && (
+        <form className="team-form" onSubmit={(event) => { event.preventDefault(); invite(email) }}>
+          <input type="email" placeholder="teammate@company.com" value={email} onChange={(event) => setEmail(event.target.value)} required aria-label="Teammate email" />
+          <button className="primary pill" disabled={busy}>{busy ? 'Sending…' : 'Add teammate'}</button>
+        </form>
+      )}
+      {error && <p className="form-error">{error}</p>}
+      {message && <p className="form-success">{message}</p>}
+    </div>
+  )
+}
+
+function IntegrationsPanel({ slackEnabled: billingEnabled, billingSummary, onChoosePlan }) {
   const [slack, setSlack] = useState(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -786,12 +870,14 @@ function IntegrationsPanel({ slackEnabled: billingEnabled }) {
       {!billingEnabled ? (
         <div className="alert-channels">
           <div className="alert-channel"><div><b>Email</b><p>Down and recovery alerts go to the email set on each website. Use Test alert on a site to see one.</p></div><span className="channel-tag active">Active</span></div>
+          <TeamAlerts billingSummary={billingSummary} onChoosePlan={onChoosePlan} />
           <div className="alert-channel"><div><b>Slack</b><p>Get the same alerts in a Slack channel.</p></div><span className="channel-tag">Coming soon</span></div>
         </div>
       ) : loading ? <p className="subtle">Loading integrations…</p> : slack?.configured ? <div className="integration-connected"><span>Slack alerts are on for your monitors.</span><button className="text-button danger" onClick={remove} disabled={saving}>{saving ? 'Working…' : 'Disconnect Slack'}</button></div> : (
         <div className="integration-form"><div><b>Slack</b><p>Authorize WebWatch, then select the channel that should receive your alerts.</p></div><button type="button" className="primary pill" onClick={connect} disabled={saving}>{saving ? 'Opening Slack…' : 'Connect Slack'}</button></div>
       )}
       {billingEnabled && !slack?.configured && <p className="subtle">No webhook URL to copy or share.</p>}
+      {billingEnabled && <div className="alert-channels"><TeamAlerts billingSummary={billingSummary} onChoosePlan={onChoosePlan} /></div>}
       {error && <p className="form-error">{error}</p>}{message && <p className="form-success">{message}</p>}
     </section>
   )
@@ -937,7 +1023,7 @@ function Dashboard({ user, onLogout, apiOnline }) {
 
         <BillingPanel billingSummary={billingSummary} onChoosePlan={() => setShowBuyModal(true)} />
 
-        <IntegrationsPanel slackEnabled={slackEnabled} />
+        <IntegrationsPanel slackEnabled={slackEnabled} billingSummary={billingSummary} onChoosePlan={() => setShowBuyModal(true)} />
 
         <section className="monitor-list" id="monitors">
           {loading && <div className="empty-state"><span className="spinner dark-spinner" /><h2>Loading monitors…</h2></div>}
@@ -989,6 +1075,7 @@ function App() {
     if (params.get('verify')) return { type: 'verify', token: params.get('verify') }
     if (params.get('reset')) return { type: 'reset', token: params.get('reset') }
     if (params.get('verify-alert')) return { type: 'alertVerify', token: params.get('verify-alert') }
+    if (params.get('verify-team')) return { type: 'teamVerify', token: params.get('verify-team') }
     return null
   })
 

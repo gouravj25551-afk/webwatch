@@ -16,8 +16,9 @@ export const FEATURES = [
 
 // Keep in sync with PLANS in cloudflare-app/src/index.js (the API is the source of truth at checkout).
 export const PLANS = [
-  { id: 'starter', name: 'Starter', sites: 2, priceUsd: 5, tagline: 'For a personal site and a side project.' },
-  { id: 'pro', name: 'Pro', sites: 5, priceUsd: 10, tagline: '$2 a website. Room for all your projects.', featured: true },
+  { id: 'starter', name: 'Starter', sites: 2, priceUsd: 5, tagline: 'For a personal site and a side project.', extras: [] },
+  // Team alerts: the site's alert address plus up to 4 confirmed teammates (teammates in the API's PLANS).
+  { id: 'pro', name: 'Pro', sites: 5, priceUsd: 10, tagline: '5 websites, and your whole team hears about downtime.', featured: true, extras: ['Team alerts for up to 5 people'] },
 ]
 
 export const PLAN_FEATURES = [
@@ -27,8 +28,17 @@ export const PLAN_FEATURES = [
   'Renews yearly, cancel anytime',
 ]
 
+// A plan card's checklist: site count, then plan-only extras (highlighted), then what every plan gets.
+export function planFeatures(plan) {
+  return [
+    { text: `Monitor ${plan.sites} websites` },
+    ...(plan.extras || []).map((text) => ({ text, highlight: true })),
+    ...PLAN_FEATURES.slice(0, 3).map((text) => ({ text })),
+  ]
+}
+
 export const FAQS = [
-  { q: 'How much does it cost?', a: 'Starter is $5 a year for 2 websites, and Pro is $10 a year for 5 websites. Both include 5-minute checks and email alerts, renew yearly, and can be cancelled anytime. The website down checker and uptime calculator stay free.' },
+  { q: 'How much does it cost?', a: 'Starter is $5 a year for 2 websites. Pro is $10 a year for 5 websites and adds team alerts, so up to 5 people get every alert. Both include 5-minute checks and email alerts, renew yearly, and can be cancelled anytime. The website down checker and uptime calculator stay free.' },
   { q: 'How fast are alerts?', a: 'WebWatch retries a failing check up to three times, then emails you within the current check cycle.' },
   { q: 'Can I monitor an API, not just a website?', a: 'Yes. Any public HTTP or HTTPS endpoint that returns a 2xx–3xx response works.' },
   { q: 'What happens after three failed checks?', a: 'WebWatch opens an incident, emails you, and keeps checking until the website responds again.' },

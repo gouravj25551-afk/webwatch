@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { FEATURES, FAQS, GUIDE_TEASERS, PLANS, PLAN_FEATURES } from '../src/content/landing.js'
+import { FEATURES, FAQS, GUIDE_TEASERS, PLANS, planFeatures } from '../src/content/landing.js'
 import { GUIDES } from '../src/content/guides.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -125,7 +125,7 @@ ${nav()}
 <section class="pricing-section">
   <div class="section-head centered"><span class="eyebrow">Pricing</span><h2>Simple yearly pricing.</h2></div>
   <div class="plan-cards">
-    ${PLANS.map((plan) => `<article class="plan-card${plan.featured ? ' featured' : ''}"><div class="plan-card-head"><h3>${plan.name}</h3>${plan.featured ? '<span class="plan-card-badge">Best value</span>' : ''}</div><div class="plan-card-price"><strong>$${plan.priceUsd}</strong><span>/year</span></div><p class="plan-card-tagline">${plan.tagline}</p><ul>${[`Monitor ${plan.sites} websites`, ...PLAN_FEATURES.slice(0, 3)].map((f) => `<li><svg class="plan-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>${f}</li>`).join('')}</ul></article>`).join('')}
+    ${PLANS.map((plan) => `<article class="plan-card${plan.featured ? ' featured' : ''}"><div class="plan-card-head"><h3>${plan.name}</h3>${plan.featured ? '<span class="plan-card-badge">Best value</span>' : ''}</div><div class="plan-card-price"><strong>$${plan.priceUsd}</strong><span>/year</span></div><p class="plan-card-tagline">${plan.tagline}</p><ul>${planFeatures(plan).map((f) => `<li${f.highlight ? ' class="plan-extra"' : ''}><svg class="plan-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>${f.text}</li>`).join('')}</ul></article>`).join('')}
   </div>
   <p class="plan-cards-note">Billed yearly through Dodo Payments. Renews automatically, cancel anytime.</p>
 </section>
@@ -147,7 +147,7 @@ function buildSoftwareAppJsonLd() {
     operatingSystem: 'Any (web-based)',
     url: SITE,
     description: 'WebWatch monitors websites and APIs for uptime, response time, and incidents, alerting you by email the moment something goes down.',
-    offers: PLANS.map((plan) => ({ '@type': 'Offer', name: plan.name, price: String(plan.priceUsd), priceCurrency: 'USD', description: `${plan.name}: ${plan.sites} websites, 5-minute checks, email alerts, billed yearly` })),
+    offers: PLANS.map((plan) => ({ '@type': 'Offer', name: plan.name, price: String(plan.priceUsd), priceCurrency: 'USD', description: `${plan.name}: ${plan.sites} websites, ${[...(plan.extras || []).map((e) => e.toLowerCase()), '5-minute checks', 'email alerts'].join(', ')}, billed yearly` })),
   }
 }
 
