@@ -766,8 +766,13 @@ function IntegrationsPanel({ slackEnabled: billingEnabled }) {
 
   return (
     <section className="integrations-panel" id="integrations">
-      <div className="integration-heading"><div><span className="eyebrow">Your alert channels</span><h2>Integrations</h2><p>{billingEnabled ? 'Connect Slack, choose a channel, and WebWatch will deliver alerts there.' : 'Email alerts are included with every plan.'}</p></div>{billingEnabled && slack?.configured && <span className="status-badge up">Slack connected</span>}</div>
-      {!billingEnabled ? <div className="integration-connected"><span>Slack alerts are coming soon.</span></div> : loading ? <p className="subtle">Loading integrations…</p> : slack?.configured ? <div className="integration-connected"><span>Slack alerts are on for your monitors.</span><button className="text-button danger" onClick={remove} disabled={saving}>{saving ? 'Working…' : 'Disconnect Slack'}</button></div> : (
+      <div className="integration-heading"><div><span className="eyebrow">Alert channels</span><h2>Where your alerts go</h2><p>{billingEnabled ? 'Connect Slack, choose a channel, and WebWatch will deliver alerts there.' : 'WebWatch retries before it alerts you, so one slow response never sets off a false alarm.'}</p></div>{billingEnabled && slack?.configured && <span className="status-badge up">Slack connected</span>}</div>
+      {!billingEnabled ? (
+        <div className="alert-channels">
+          <div className="alert-channel"><div><b>Email</b><p>Down and recovery alerts go to the email set on each website. Use Test alert on a site to see one.</p></div><span className="channel-tag active">Active</span></div>
+          <div className="alert-channel"><div><b>Slack</b><p>Get the same alerts in a Slack channel.</p></div><span className="channel-tag">Coming soon</span></div>
+        </div>
+      ) : loading ? <p className="subtle">Loading integrations…</p> : slack?.configured ? <div className="integration-connected"><span>Slack alerts are on for your monitors.</span><button className="text-button danger" onClick={remove} disabled={saving}>{saving ? 'Working…' : 'Disconnect Slack'}</button></div> : (
         <div className="integration-form"><div><b>Slack</b><p>Authorize WebWatch, then select the channel that should receive your alerts.</p></div><button type="button" className="primary pill" onClick={connect} disabled={saving}>{saving ? 'Opening Slack…' : 'Connect Slack'}</button></div>
       )}
       {billingEnabled && !slack?.configured && <p className="subtle">No webhook URL to copy or share.</p>}
