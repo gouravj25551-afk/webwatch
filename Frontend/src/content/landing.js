@@ -16,14 +16,14 @@ export const FEATURES = [
 
 // Keep in sync with PLANS in cloudflare-app/src/index.js (the API is the source of truth at checkout).
 export const PLANS = [
-  { id: 'starter', name: 'Starter', sites: 2, priceUsd: 5 },
-  { id: 'pro', name: 'Pro', sites: 5, priceUsd: 10 },
+  { id: 'starter', name: 'Starter', sites: 2, priceUsd: 5, tagline: 'For a personal site and a side project.' },
+  { id: 'pro', name: 'Pro', sites: 5, priceUsd: 10, tagline: '$2 a website. Room for all your projects.', featured: true },
 ]
 
 export const PLAN_FEATURES = [
   'Checks every 5, 10, or 15 minutes',
   'Email alerts on downtime and recovery',
-  'Incident history, uptime % and response times',
+  'Uptime and incident history',
   'Renews yearly, cancel anytime',
 ]
 

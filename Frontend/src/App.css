@@ -213,13 +213,42 @@ input:focus, select:focus { border-color: var(--up); box-shadow: 0 0 0 4px var(-
 @media (max-width: 560px) { .feature-grid { grid-template-columns: 1fr; } }
 
 /* ===== Pricing ===== */
-.pricing-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; max-width: 760px; margin: 0 auto; }
-.price-card { padding: 30px; display: grid; gap: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); }
-.price-amount { font: 800 44px/1 var(--font); letter-spacing: -.03em; }
-.price-amount span { font-size: 15px; font-weight: 600; color: var(--muted); }
-.price-card ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; color: var(--muted); font-size: 13px; }
-.price-card ul li::before { content: '✓ '; color: var(--up); font-weight: 700; }
-@media (max-width: 640px) { .pricing-grid { grid-template-columns: 1fr; } }
+.plan-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; max-width: 880px; margin: 0 auto; text-align: left; }
+.plan-card { display: flex; flex-direction: column; padding: 30px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 28px; box-shadow: 0 1px 2px rgba(0, 0, 0, .04); }
+.plan-card.featured { color: #fff; background: #151515; border-color: #151515; box-shadow: 0 22px 50px rgba(0, 0, 0, .18); }
+.plan-card-head { min-height: 32px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.plan-card-head h3 { margin: 0; font: 700 18px/1.2 var(--font); }
+.plan-card-badge { padding: 7px 13px; border-radius: 999px; color: #111; background: #fff; font-size: 12px; font-weight: 700; }
+.plan-card-price { margin: 22px 0 8px; display: flex; align-items: baseline; gap: 8px; }
+.plan-card-price strong { font: 800 64px/1 var(--font); letter-spacing: -.045em; }
+.plan-card-price span, .plan-card-tagline { color: var(--muted); font-size: 15px; }
+.plan-card-tagline { margin: 0; }
+.plan-card.featured .plan-card-price span, .plan-card.featured .plan-card-tagline { color: rgba(255, 255, 255, .62); }
+.plan-card ul { flex: 1; margin: 24px 0 28px; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.plan-card li { padding: 14px 0; display: flex; align-items: center; gap: 12px; font-size: 15px; border-bottom: 1px solid var(--line); }
+.plan-card li:last-child { border-bottom: 0; }
+.plan-card.featured ul, .plan-card.featured li { border-color: rgba(255, 255, 255, .12); }
+.plan-check { flex-shrink: 0; width: 16px; height: 16px; color: var(--up); }
+.plan-card.featured .plan-check { color: #4ade80; }
+.plan-card-button { width: 100%; padding: 17px 20px; border: 0; border-radius: 999px; color: #fff; background: #111; font: 600 16px/1 var(--font); cursor: pointer; transition: transform .15s ease, opacity .15s ease; }
+.plan-card-button:hover:not(:disabled) { transform: translateY(-1px); }
+.plan-card-button:disabled { opacity: .55; cursor: default; }
+.plan-card.featured .plan-card-button { color: #111; background: #fff; }
+.theme-dark .plan-card-button { color: #111; background: #fff; }
+.theme-dark .plan-card.featured { color: #111; background: #fff; border-color: #fff; }
+.theme-dark .plan-card.featured .plan-card-price span, .theme-dark .plan-card.featured .plan-card-tagline { color: #6b6b6b; }
+.theme-dark .plan-card.featured ul, .theme-dark .plan-card.featured li { border-color: #e6e6e4; }
+.theme-dark .plan-card.featured .plan-check { color: #16a34a; }
+.theme-dark .plan-card.featured .plan-card-badge { color: #fff; background: #111; }
+.theme-dark .plan-card.featured .plan-card-button { color: #fff; background: #111; }
+.plan-cards-note { margin: 18px 0 0; text-align: center; color: var(--muted); font-size: 13px; }
+.plan-empty { padding: 34px 0 10px; text-align: center; }
+.plan-empty h2 { margin: 8px 0 6px; font: 800 30px/1.15 var(--font); letter-spacing: -.02em; }
+.plan-empty > .subtle { margin: 0 0 26px; }
+.plan-picker .plan-cards { margin-top: 18px; }
+.plan-picker .plan-card { padding: 24px; }
+.plan-picker .plan-card-price strong { font-size: 52px; }
+@media (max-width: 720px) { .plan-cards { grid-template-columns: 1fr; } .plan-card-price strong { font-size: 52px; } }
 
 /* ===== Guides + FAQ ===== */
 .guides-faq-section { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; }
@@ -362,28 +391,13 @@ input:focus, select:focus { border-color: var(--up); box-shadow: 0 0 0 4px var(-
 /* ===== Billing ===== */
 .checkout-modal { width: min(480px, 100%); padding: 32px 28px; text-align: center; }
 .checkout-modal h2 { margin: 10px 0 6px; font: 800 24px/1.2 var(--font); }
-.checkout-modal .price-hero { margin: 20px 0; padding: 22px; background: var(--soft); border: 1px solid var(--line); border-radius: var(--radius-md); }
-.checkout-modal .price-val { font: 800 40px/1 var(--font); letter-spacing: -.03em; }
-.checkout-modal .price-val span { font-size: 15px; font-weight: 600; color: var(--muted); }
-.checkout-modal .price-sub { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
-.plan-picker { width: min(620px, 100%); }
+.plan-picker { width: min(860px, 100%); }
 .plan-picker .subtle { margin: 0 0 18px; }
-.plan-options { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; text-align: left; }
-.plan-option { padding: 20px; display: grid; gap: 16px; align-content: space-between; background: var(--soft); border: 1px solid var(--line); border-radius: var(--radius-md); }
-.plan-option.featured { background: var(--surface); border-color: var(--ink); box-shadow: var(--shadow-card); }
-.plan-option .eyebrow { display: flex; align-items: center; gap: 8px; }
-.plan-option .price-amount { margin-top: 8px; font-size: 36px; }
-.plan-option .price-sub { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
-.price-card .eyebrow { display: flex; align-items: center; gap: 8px; }
 .billing-panel { margin: 0 0 22px; padding: 22px; display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); }
 .billing-panel h2 { margin: 6px 0; font: 800 19px/1.2 var(--font); }
 .billing-panel h2 small { margin-left: 8px; color: var(--muted); font-size: 12px; font-weight: 600; }
 .billing-panel p { margin: 0; font-size: 12px; }
 .billing-actions { display: flex; gap: 10px; flex-wrap: wrap; }
-@media (max-width: 560px) { .plan-options { grid-template-columns: 1fr; } }
-.checkout-features { margin: 20px 0 24px; padding: 0; list-style: none; text-align: left; display: grid; gap: 10px; }
-.checkout-features li { display: flex; align-items: center; gap: 10px; font-size: 13px; }
-.checkout-features li i { width: 18px; height: 18px; border-radius: 50%; background: var(--up-soft); color: var(--up); display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: 11px; flex: 0 0 auto; }
 .dodo-badge { display: inline-flex; align-items: center; justify-content: center; gap: 6px; margin-top: 16px; color: var(--muted); font-size: 11px; font-weight: 600; }
 
 .toast-banner { position: fixed; top: 20px; right: 20px; z-index: 2000; max-width: 420px; padding: 14px 18px; color: #fff; background: #111; border-radius: var(--radius-sm); box-shadow: 0 12px 35px rgba(0, 0, 0, .25); display: flex; align-items: center; justify-content: space-between; gap: 14px; }
