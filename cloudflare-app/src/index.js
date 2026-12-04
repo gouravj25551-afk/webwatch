@@ -4,17 +4,25 @@ const encoder = new TextEncoder();
 const DAY = 86_400_000;
 // Yearly Dodo subscriptions. Product IDs come from wrangler vars so test and live can differ.
 export const PLANS = {
-  starter: { id: 'starter', name: 'Starter', sites: 2, priceUsd: 5, productVar: 'DODO_PRODUCT_STARTER' },
-  pro: { id: 'pro', name: 'Pro', sites: 5, priceUsd: 10, productVar: 'DODO_PRODUCT_PRO' },
+  // teammates: extra people (beyond each site's own alert address) who get every alert. Pro only.
+  starter: { id: 'starter', name: 'Starter', sites: 2, priceUsd: 5, teammates: 0, productVar: 'DODO_PRODUCT_STARTER' },
+  pro: { id: 'pro', name: 'Pro', sites: 5, priceUsd: 10, teammates: 4, productVar: 'DODO_PRODUCT_PRO' },
 };
 const LEGACY_FREE_SITES = 1;
 // past_due keeps access while Dodo retries the card; on_hold/cancelled/expired/failed do not.
 const ACTIVE_PLAN_STATUSES = ['active', 'past_due'];
 export function entitlement(user) {
   const paid = user?.plan && PLANS[user.plan] && ACTIVE_PLAN_STATUSES.includes(user.plan_status) ? PLANS[user.plan] : null;
-  if (paid) return { plan: paid.id, planName: paid.name, sites: paid.sites, paid: true };
-  if (user?.legacy_free) return { plan: 'legacy_free', planName: 'Early access', sites: LEGACY_FREE_SITES, paid: false };
-  return { plan: null, planName: null, sites: 0, paid: false };
+  if (paid) return { plan: paid.id, planName: paid.name, sites: paid.sites, teammates: paid.teammates, paid: true };
+  if (user?.legacy_free) return { plan: 'legacy_free', planName: 'Early access', sites: LEGACY_FREE_SITES, teammates: 0, paid: false };
+  return { plan: null, planName: null, sites: 0, teammates: 0, paid: false };
+}
+// One Resend request per alert: the site's alert address in "to", teammates in "bcc" so they don't
+// see each other's addresses and a burst of alerts stays within the per-run request budget.
+export function alertEmailBody({ from, primary, team = [], subject, html, text }) {
+  const to = String(primary || '').trim().toLowerCase();
+  const bcc = [...new Set(team.map((email) => String(email || '').trim().toLowerCase()))].filter((email) => email && email !== to);
+  return { from, to: [to], ...(bcc.length ? { bcc } : {}), subject, html, text };
 }
 // The same rule in SQL (u = users row), so the scheduler skips sites beyond a user's plan.
 const SITES_ALLOWED_SQL = `(CASE ${Object.values(PLANS).map((plan) => `WHEN u.plan = '${plan.id}' AND u.plan_status IN (${ACTIVE_PLAN_STATUSES.map((s) => `'${s}'`).join(', ')}) THEN ${plan.sites}`).join(' ')} WHEN u.legacy_free = 1 THEN ${LEGACY_FREE_SITES} ELSE 0 END)`;
@@ -254,6 +262,26 @@ async function sendAlertVerificationEmail(env, monitor, recipient) {
   const link = `${env.CLIENT_ORIGIN}/?verify-alert=${encodeURIComponent(token)}`;
   await sendAccountEmail(env, recipient, 'Confirm your WebWatch alert email', `<h2>Confirm alert email</h2><p>Use this link to receive WebWatch alerts for <strong>${monitor.name.replace(/[<>]/g, '')}</strong>.</p><p><a href="${link}">Confirm alert email</a></p><p>This link expires in 24 hours.</p>`);
 }
+// Team alerts: email a teammate a link that confirms they want this account's alerts.
+async function sendTeamInvite(env, owner, recipient) {
+  const token = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const createdAt = now(); const expiresAt = new Date(Date.now() + 7 * DAY).toISOString();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM alert_recipient_tokens WHERE recipient_id = ?').bind(recipient.id),
+    env.DB.prepare('INSERT INTO alert_recipient_tokens (token_hash, recipient_id, expires_at, created_at) VALUES (?, ?, ?, ?)').bind(await tokenHash(token, env), recipient.id, expiresAt, createdAt),
+  ]);
+  const link = `${env.CLIENT_ORIGIN}/?verify-team=${encodeURIComponent(token)}`;
+  const ownerEmail = String(owner.email).replace(/[<>]/g, '');
+  await sendAccountEmail(env, recipient.email, `${ownerEmail} added you to WebWatch alerts`, `<h2>Get downtime alerts</h2><p><strong>${ownerEmail}</strong> wants you to get WebWatch alerts when their websites go down and come back up.</p><p><a href="${link}">Confirm and start getting alerts</a></p><p>Nothing is sent until you confirm. This link expires in 7 days. If you don't know this person, ignore this email.</p>`);
+}
+// Confirmed teammates who get an account's alerts, but only while the account's plan includes them.
+async function teamAlertEmails(env, userId) {
+  const owner = await env.DB.prepare('SELECT plan, plan_status, legacy_free FROM users WHERE id = ?').bind(userId).first();
+  const allowed = entitlement(owner).teammates;
+  if (!allowed) return [];
+  const { results } = await env.DB.prepare('SELECT email FROM alert_recipients WHERE user_id = ? AND verified_at IS NOT NULL ORDER BY created_at LIMIT ?').bind(userId, allowed).all();
+  return results.map((row) => row.email);
+}
 function validSlackWebhook(value) {
   try {
     const url = new URL(String(value || '').trim());
@@ -357,10 +385,13 @@ async function sendAlert(env, monitor, type, result, incidentStartedAt) {
     ? `WebWatch confirmed that ${site} is responding normally again.`
     : `WebWatch checked ${site} ${result.attempts} times and could not confirm that it is available.`;
   const detail = isTest ? `Sent at: ${now()}.` : recovered ? `Incident started: ${incidentStartedAt}.` : `Check result: ${reason}.`;
-  const text = `${headline}\n\n${message}\n${detail}\n\nMonitored address: ${monitor.url}\n\nYou are receiving this because this address is the owner of this WebWatch monitor.`;
-  const html = `<!doctype html><html><body style="margin:0;background:#f5f8f6;font-family:Arial,sans-serif;color:#17231d"><div style="max-width:560px;margin:24px auto;background:#ffffff;border:1px solid #dce7df;border-radius:12px;overflow:hidden"><div style="padding:20px 24px;background:#10261c;color:#ffffff;font-size:18px;font-weight:700">WebWatch</div><div style="padding:28px 24px"><p style="margin:0 0 10px;color:${recovered ? '#08764f' : '#9b3a3a'};font-weight:700">${recovered ? 'RECOVERY CONFIRMED' : 'MONITORING ALERT'}</p><h1 style="font-size:22px;line-height:1.3;margin:0 0 14px">${headline}</h1><p style="line-height:1.55;margin:0 0 12px">${message}</p><p style="line-height:1.55;margin:0 0 18px"><strong>${recovered ? 'Details' : 'Check result'}:</strong> ${detail.replace(/[<>]/g, '')}</p><p style="margin:0;padding:12px;background:#f5f8f6;border-radius:8px;word-break:break-word"><a href="${monitor.url}" style="color:#08764f">${monitor.url}</a></p><p style="margin:22px 0 0;color:#637169;font-size:12px;line-height:1.5">You are receiving this because this address is the owner of this WebWatch monitor.</p></div></div></body></html>`;
+  const text = `${headline}\n\n${message}\n${detail}\n\nMonitored address: ${monitor.url}\n\nYou are receiving this because this address gets alerts for this WebWatch monitor.`;
+  const html = `<!doctype html><html><body style="margin:0;background:#f5f8f6;font-family:Arial,sans-serif;color:#17231d"><div style="max-width:560px;margin:24px auto;background:#ffffff;border:1px solid #dce7df;border-radius:12px;overflow:hidden"><div style="padding:20px 24px;background:#10261c;color:#ffffff;font-size:18px;font-weight:700">WebWatch</div><div style="padding:28px 24px"><p style="margin:0 0 10px;color:${recovered ? '#08764f' : '#9b3a3a'};font-weight:700">${recovered ? 'RECOVERY CONFIRMED' : 'MONITORING ALERT'}</p><h1 style="font-size:22px;line-height:1.3;margin:0 0 14px">${headline}</h1><p style="line-height:1.55;margin:0 0 12px">${message}</p><p style="line-height:1.55;margin:0 0 18px"><strong>${recovered ? 'Details' : 'Check result'}:</strong> ${detail.replace(/[<>]/g, '')}</p><p style="margin:0;padding:12px;background:#f5f8f6;border-radius:8px;word-break:break-word"><a href="${monitor.url}" style="color:#08764f">${monitor.url}</a></p><p style="margin:22px 0 0;color:#637169;font-size:12px;line-height:1.5">You are receiving this because this address gets alerts for this WebWatch monitor.</p></div></div></body></html>`;
   const jobs = [];
-  if (env.RESEND_API_KEY && env.ALERT_FROM) jobs.push(fetch('https://api.resend.com/emails', { method: 'POST', headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify({ from: env.ALERT_FROM, to: [monitor.alert_email], subject, html, text }) }));
+  if (env.RESEND_API_KEY && env.ALERT_FROM) {
+    const team = await teamAlertEmails(env, monitor.user_id);
+    jobs.push(fetch('https://api.resend.com/emails', { method: 'POST', headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify(alertEmailBody({ from: env.ALERT_FROM, primary: monitor.alert_email, team, subject, html, text })) }));
+  }
   const slackWebhooks = await slackWebhooksForUser(env, monitor.user_id);
   if (slackWebhooks.length) {
     const emoji = isTest ? ':test_tube:' : recovered ? ':white_check_mark:' : ':warning:';
@@ -467,6 +498,18 @@ async function api(request, env) {
     await runMonitor(env, monitor);
     return json({ success: true, message: 'Alert email confirmed. Monitoring is now active.' });
   }
+  // Public: a teammate confirms from their inbox, usually without a WebWatch account.
+  if (path === '/api/team-alerts/verify' && request.method === 'POST') {
+    const { token } = await request.json().catch(() => ({})); const hash = await tokenHash(String(token || ''), env);
+    const record = await env.DB.prepare('SELECT t.expires_at, r.id, r.email, u.email AS owner_email FROM alert_recipient_tokens t JOIN alert_recipients r ON r.id = t.recipient_id JOIN users u ON u.id = r.user_id WHERE t.token_hash = ?').bind(hash).first();
+    if (!record || record.expires_at <= now()) { if (record) await env.DB.prepare('DELETE FROM alert_recipient_tokens WHERE token_hash = ?').bind(hash).run(); return error('This confirmation link is invalid or expired.', 400); }
+    const verifiedAt = now();
+    await env.DB.batch([
+      env.DB.prepare('UPDATE alert_recipients SET verified_at = ? WHERE id = ?').bind(verifiedAt, record.id),
+      env.DB.prepare('DELETE FROM alert_recipient_tokens WHERE recipient_id = ?').bind(record.id),
+    ]);
+    return json({ success: true, message: `Confirmed. ${record.email} will now get WebWatch alerts for ${record.owner_email}'s websites.` });
+  }
   if (path === '/api/auth/forgot-password' && request.method === 'POST') {
     const { email: inputEmail } = await request.json(); const email = String(inputEmail || '').trim().toLowerCase();
     if (!await enforceRateLimit(env, 'forgot_ip', clientIp(request), 5, 60 * 60_000) || !await enforceRateLimit(env, 'forgot_email', email, 3, 60 * 60_000)) return error('Too many reset requests. Please try again later.', 429);
@@ -501,7 +544,7 @@ async function api(request, env) {
       planStatus: user.plan_status || null, renewsAt: user.plan_renews_at || null, cancelAtPeriodEnd: Boolean(user.plan_cancel_at_period_end),
       canManageBilling: Boolean(user.dodo_customer_id),
       monitorLimit: access.sites, activeMonitorsCount: count.count, availableSlots: Math.max(0, access.sites - count.count),
-      plans: Object.values(PLANS).map(({ id: planId, name, sites, priceUsd }) => ({ id: planId, name, sites, priceUsd, interval: 'year' })),
+      plans: Object.values(PLANS).map(({ id: planId, name, sites, priceUsd, teammates }) => ({ id: planId, name, sites, priceUsd, teammates, interval: 'year' })),
     });
   }
   if (path === '/api/billing/create-checkout' && request.method === 'POST') {
@@ -560,6 +603,37 @@ async function api(request, env) {
     const payment = paymentId && await env.DB.prepare('SELECT status FROM payments WHERE id = ? AND user_id = ?').bind(paymentId, user.id).first();
     const access = entitlement(user);
     return json({ success: true, paymentStatus: payment?.status || null, fulfilled: access.paid, plan: access.plan, planName: access.planName });
+  }
+  if (path === '/api/team-alerts' && request.method === 'GET') {
+    const { results } = await env.DB.prepare('SELECT id, email, verified_at, created_at FROM alert_recipients WHERE user_id = ? ORDER BY created_at').bind(user.id).all();
+    return json({ success: true, allowed: entitlement(user).teammates, recipients: results.map((row) => ({ id: row.id, email: row.email, verified: Boolean(row.verified_at), createdAt: row.created_at })) });
+  }
+  if (path === '/api/team-alerts' && request.method === 'POST') {
+    const allowed = entitlement(user).teammates;
+    if (!allowed) return json({ success: false, message: 'Team alerts are included with Pro. Upgrade to add teammates.', requiresPayment: true }, 402);
+    const body = await request.json().catch(() => ({})); const email = String(body.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return error('Enter a valid email address');
+    if (email === user.email) return error('You already get every alert. Add a teammate\'s address instead.');
+    if (!await enforceRateLimit(env, 'team_invite', user.id, 10, 60 * 60_000)) return error('Too many invites. Try again in an hour.', 429);
+    const existing = await env.DB.prepare('SELECT * FROM alert_recipients WHERE user_id = ? AND email = ?').bind(user.id, email).first();
+    if (existing?.verified_at) return error('That address already gets your alerts.', 409);
+    let recipient = existing;
+    if (!recipient) {
+      const { count } = await env.DB.prepare('SELECT COUNT(*) AS count FROM alert_recipients WHERE user_id = ?').bind(user.id).first();
+      if (count >= allowed) return error(`Pro includes ${allowed} teammates. Remove one to add another.`, 409);
+      recipient = { id: id(), user_id: user.id, email, verified_at: null, created_at: now() };
+      await env.DB.prepare('INSERT INTO alert_recipients (id, user_id, email, verified_at, created_at) VALUES (?, ?, ?, NULL, ?)').bind(recipient.id, user.id, email, recipient.created_at).run();
+    }
+    try { await sendTeamInvite(env, user, recipient); } catch {
+      if (!existing) await env.DB.prepare('DELETE FROM alert_recipients WHERE id = ?').bind(recipient.id).run();
+      return error('Could not send the confirmation email. Please try again.', 503);
+    }
+    return json({ success: true, message: `We sent a confirmation link to ${email}. Their alerts start once they confirm.`, recipient: { id: recipient.id, email, verified: false, createdAt: recipient.created_at } }, existing ? 200 : 201);
+  }
+  const teamMatch = path.match(/^\/api\/team-alerts\/([^/]+)$/);
+  if (teamMatch && request.method === 'DELETE') {
+    await env.DB.prepare('DELETE FROM alert_recipients WHERE id = ? AND user_id = ?').bind(teamMatch[1], user.id).run();
+    return json({ success: true });
   }
   if (path === '/api/integrations' && request.method === 'GET') {
     const integration = await env.DB.prepare('SELECT slack_webhook_ciphertext, slack_enabled, updated_at FROM user_alert_integrations WHERE user_id = ?').bind(user.id).first();

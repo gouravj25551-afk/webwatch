@@ -118,7 +118,7 @@ export const GUIDES = [
 <p>WebWatch isn't free, but it's priced to be an easy yes for small projects:</p>
 <ul>
 <li><strong>Starter: $5 a year</strong> for 2 websites.</li>
-<li><strong>Pro: $10 a year</strong> for 5 websites.</li>
+<li><strong>Pro: $10 a year</strong> for 5 websites, plus team alerts so up to 5 people get every alert.</li>
 </ul>
 <p>Both plans include:</p>
 <ul>
