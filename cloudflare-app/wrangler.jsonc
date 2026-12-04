@@ -9,7 +9,7 @@
   "routes": [
     { "pattern": "webwatch.site", "custom_domain": true }
   ],
-  "triggers": { "crons": ["*/5 * * * *"] },
+  "triggers": { "crons": ["* * * * *"] },
   "d1_databases": [
     { "binding": "DB", "database_name": "webwatch", "database_id": "330a7d1e-edaf-41a5-bd78-2b16e1bc9524", "migrations_dir": "migrations" }
   ],
@@ -21,6 +21,7 @@
     "DODO_PRODUCT_PRO": "pdt_0Nt9Ice7WxYf2qlzsfAW5",
     "DODO_PAYMENTS_MODE": "live_mode",
     "COOKIE_NAME": "webwatch_token",
-    "SLACK_ENABLED": "false"
+    "SLACK_ENABLED": "false",
+    "CHECKS_PER_RUN": "10"
   }
 }

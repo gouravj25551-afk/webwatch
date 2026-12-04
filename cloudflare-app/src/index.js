@@ -396,7 +396,13 @@ async function monitorWithStats(env, monitor) {
 async function api(request, env) {
   const url = new URL(request.url); const path = url.pathname;
   if (path === '/health' || path === '/api/health') return json({ success: true, message: 'WebWatch API is healthy', capabilities: { accountEmails: Boolean(env.RESEND_API_KEY), slackAlerts: env.SLACK_ENABLED === 'true' } });
-  if (path === '/api/health/ready') return json({ success: true, ready: true, database: 'ok', scheduler: 'cloudflare-cron' });
+  if (path === '/api/health/ready') {
+    try {
+      return json({ success: true, ready: true, database: 'ok', scheduler: 'cloudflare-cron', ...(await schedulerHealth(env)) });
+    } catch {
+      return json({ success: false, ready: false, database: 'error', scheduler: 'cloudflare-cron' }, 503);
+    }
+  }
   if (path === '/api/webhooks/dodo' && request.method === 'POST') return handleDodoWebhook(request, env);
   if (path === '/api/integrations/slack/callback' && request.method === 'GET') {
     const userId = await slackOAuthUser(url.searchParams.get('state'), env);
@@ -627,16 +633,37 @@ async function api(request, env) {
   if (request.method === 'PATCH') { const body = await request.json(); const enabled = typeof body.enabled === 'boolean' ? body.enabled : Boolean(monitor.enabled); const interval = body.intervalMinutes === undefined ? monitor.interval_minutes : Number(body.intervalMinutes); if (![5, 10, 15].includes(interval)) return error('Interval must be 5, 10, or 15 minutes'); const target = body.url === undefined ? null : validUrl(body.url); if (body.url !== undefined && !target) return error('Enter a public HTTP or HTTPS URL'); const updatedAt = now(); await env.DB.prepare("UPDATE monitors SET name = ?, url = ?, interval_minutes = ?, enabled = ?, status = ?, last_checked_at = ?, updated_at = ? WHERE id = ?").bind(typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 80) : monitor.name, target?.toString() || monitor.url, interval, enabled ? 1 : 0, enabled ? 'UNKNOWN' : 'PAUSED', enabled ? null : monitor.last_checked_at, updatedAt, monitor.id).run(); return json({ success: true, monitor: await monitorWithStats(env, { ...(await env.DB.prepare('SELECT m.*, u.email FROM monitors m JOIN users u ON u.id=m.user_id WHERE m.id=?').bind(monitor.id).first()), enabled }) }); }
   return error('Route not found', 404);
 }
+// Monitors the scheduler is responsible for (m = monitors row, u = users row): enabled, alert email
+// confirmed, and among the user's oldest N monitors, where N comes from their plan (0 once it lapses).
+const SCHEDULED_MONITOR_SQL = `m.enabled = 1 AND m.alert_email_verified_at IS NOT NULL
+      AND (SELECT COUNT(*) FROM monitors older WHERE older.user_id = m.user_id AND (older.created_at < m.created_at OR (older.created_at = m.created_at AND older.id < m.id))) < ${SITES_ALLOWED_SQL}`;
+// How many monitors one cron run checks. A check makes up to 3 requests (it retries before calling a
+// site down) and Workers Free allows 50 outbound requests per run, so 10 is the safe default. Cron runs
+// every minute, so 10 per run covers about 50 five-minute monitors; on Workers Paid (1,000 requests per
+// run) raise CHECKS_PER_RUN in wrangler.jsonc.
+export function checksPerRun(env) {
+  const value = Number.parseInt(env?.CHECKS_PER_RUN, 10);
+  return Number.isFinite(value) ? Math.min(Math.max(value, 1), 200) : 10;
+}
 async function runScheduled(env) {
-  // Cron ticks fire a few seconds late, so allow 60s of slack; otherwise a monitor checked at
-  // 05:45:30 is skipped at the 05:50:29 tick and a 5-minute monitor runs every 10 minutes.
-  // Only a user's oldest N monitors run, where N comes from their plan (0 once a plan lapses).
+  // Cron fires every minute, a few seconds late. 30s of slack lets a monitor checked at 05:45:20 run
+  // at the 05:50:0x tick instead of waiting until 05:51; a whole minute of slack would make 5-minute
+  // monitors run about every 4 minutes.
+  const limit = checksPerRun(env);
   const { results } = await env.DB.prepare(`SELECT m.*, u.email FROM monitors m JOIN users u ON u.id = m.user_id
-    WHERE m.enabled = 1 AND m.alert_email_verified_at IS NOT NULL
-      AND (m.last_checked_at IS NULL OR datetime(m.last_checked_at) <= datetime(?, '-' || m.interval_minutes || ' minutes', '+60 seconds'))
-      AND (SELECT COUNT(*) FROM monitors older WHERE older.user_id = m.user_id AND (older.created_at < m.created_at OR (older.created_at = m.created_at AND older.id < m.id))) < ${SITES_ALLOWED_SQL}
-    ORDER BY m.last_checked_at ASC LIMIT 10`).bind(now()).all();
-  await Promise.allSettled(results.map((monitor) => runMonitor(env, monitor)));
+    WHERE ${SCHEDULED_MONITOR_SQL}
+      AND (m.last_checked_at IS NULL OR datetime(m.last_checked_at) <= datetime(?, '-' || m.interval_minutes || ' minutes', '+30 seconds'))
+    ORDER BY m.last_checked_at ASC LIMIT ?`).bind(now(), limit + 1).all();
+  if (results.length > limit) console.warn(`WebWatch scheduler: more than ${limit} monitors were due; the most overdue ran and the rest wait for the next minute. Raise CHECKS_PER_RUN if this keeps happening.`);
+  await Promise.allSettled(results.slice(0, limit).map((monitor) => runMonitor(env, monitor)));
+}
+// For /api/health/ready: when the last scheduled check ran, and how many monitors are more than
+// 3 minutes past their interval (a non-zero count for long means the scheduler is falling behind).
+async function schedulerHealth(env) {
+  const row = await env.DB.prepare(`SELECT MAX(m.last_checked_at) AS lastCheckAt,
+      COALESCE(SUM(CASE WHEN datetime(COALESCE(m.last_checked_at, m.created_at)) < datetime(?, '-' || (m.interval_minutes + 3) || ' minutes') THEN 1 ELSE 0 END), 0) AS overdue
+    FROM monitors m JOIN users u ON u.id = m.user_id WHERE ${SCHEDULED_MONITOR_SQL}`).bind(now()).first();
+  return { lastCheckAt: row?.lastCheckAt || null, overdueMonitors: Number(row?.overdue || 0) };
 }
 export default {
   async fetch(request, env) {
