@@ -18,6 +18,12 @@ export function entitlement(user) {
 }
 // The same rule in SQL (u = users row), so the scheduler skips sites beyond a user's plan.
 const SITES_ALLOWED_SQL = `(CASE ${Object.values(PLANS).map((plan) => `WHEN u.plan = '${plan.id}' AND u.plan_status IN (${ACTIVE_PLAN_STATUSES.map((s) => `'${s}'`).join(', ')}) THEN ${plan.sites}`).join(' ')} WHEN u.legacy_free = 1 THEN ${LEGACY_FREE_SITES} ELSE 0 END)`;
+// Ids of a user's monitors that fall outside their plan: everything after the oldest N,
+// ordered exactly like the runScheduled query, so the dashboard matches what really runs.
+export function planPausedIds(user, monitors) {
+  const ordered = [...monitors].sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return new Set(ordered.slice(entitlement(user).sites).map((monitor) => monitor.id));
+}
 function planForProduct(env, productId) {
   return Object.values(PLANS).find((plan) => productId && env[plan.productVar] === productId) || null;
 }
@@ -578,7 +584,7 @@ async function api(request, env) {
     await env.DB.prepare('DELETE FROM user_alert_integrations WHERE user_id = ?').bind(user.id).run();
     return json({ success: true });
   }
-  if (path === '/api/monitors' && request.method === 'GET') { const { results } = await env.DB.prepare('SELECT m.*, u.email FROM monitors m JOIN users u ON u.id = m.user_id WHERE m.user_id = ? ORDER BY m.created_at DESC').bind(user.id).all(); return json({ success: true, monitors: await Promise.all(results.map((item) => monitorWithStats(env, item))) }); }
+  if (path === '/api/monitors' && request.method === 'GET') { const { results } = await env.DB.prepare('SELECT m.*, u.email FROM monitors m JOIN users u ON u.id = m.user_id WHERE m.user_id = ? ORDER BY m.created_at DESC').bind(user.id).all(); const paused = planPausedIds(user, results); return json({ success: true, monitors: await Promise.all(results.map(async (item) => ({ ...(await monitorWithStats(env, item)), planPaused: paused.has(item.id) }))) }); }
   if (path === '/api/monitors' && request.method === 'POST') {
     const body = await request.json(); const target = validUrl(body.url); if (!target) return error('Enter a public HTTP or HTTPS URL');
     const own = await env.DB.prepare('SELECT COUNT(*) AS count FROM monitors WHERE user_id = ?').bind(user.id).first();
@@ -611,7 +617,11 @@ async function api(request, env) {
   }
   const match = path.match(/^\/api\/monitors\/([^/]+)(?:\/(check|history))?$/); if (!match) return error('Route not found', 404);
   const monitor = await env.DB.prepare('SELECT m.*, u.email FROM monitors m JOIN users u ON u.id = m.user_id WHERE m.id = ? AND m.user_id = ?').bind(match[1], user.id).first(); if (!monitor) return error('Monitor not found', 404);
-  if (match[2] === 'check' && request.method === 'POST') return json({ success: true, monitor: await monitorWithStats(env, await runMonitor(env, monitor)) });
+  if (match[2] === 'check' && request.method === 'POST') {
+    const { results: owned } = await env.DB.prepare('SELECT id, created_at FROM monitors WHERE user_id = ?').bind(user.id).all();
+    if (planPausedIds(user, owned).has(monitor.id)) return json({ success: false, message: 'This website is outside your plan, so it is not being checked. Choose a plan to resume checks.', requiresPayment: true }, 402);
+    return json({ success: true, monitor: await monitorWithStats(env, await runMonitor(env, monitor)) });
+  }
   if (match[2] === 'history' && request.method === 'GET') { const days = [1, 7, 30].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 7; const since = new Date(Date.now() - days * DAY).toISOString(); const checks = await env.DB.prepare('SELECT * FROM checks WHERE monitor_id = ? AND checked_at >= ? ORDER BY checked_at DESC LIMIT 500').bind(monitor.id, since).all(); const incidents = await env.DB.prepare('SELECT * FROM incidents WHERE monitor_id = ? AND started_at >= ? ORDER BY started_at DESC LIMIT 100').bind(monitor.id, since).all(); const up = checks.results.filter((check) => check.is_up).length; return json({ success: true, monitor: publicMonitor(monitor), checks: checks.results.map(publicCheck), incidents: incidents.results.map(publicIncident), uptimePercentage: checks.results.length ? Number((up / checks.results.length * 100).toFixed(2)) : null, days }); }
   if (request.method === 'DELETE') { await env.DB.prepare('DELETE FROM monitors WHERE id = ? AND user_id = ?').bind(monitor.id, user.id).run(); return json({ success: true }); }
   if (request.method === 'PATCH') { const body = await request.json(); const enabled = typeof body.enabled === 'boolean' ? body.enabled : Boolean(monitor.enabled); const interval = body.intervalMinutes === undefined ? monitor.interval_minutes : Number(body.intervalMinutes); if (![5, 10, 15].includes(interval)) return error('Interval must be 5, 10, or 15 minutes'); const target = body.url === undefined ? null : validUrl(body.url); if (body.url !== undefined && !target) return error('Enter a public HTTP or HTTPS URL'); const updatedAt = now(); await env.DB.prepare("UPDATE monitors SET name = ?, url = ?, interval_minutes = ?, enabled = ?, status = ?, last_checked_at = ?, updated_at = ? WHERE id = ?").bind(typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 80) : monitor.name, target?.toString() || monitor.url, interval, enabled ? 1 : 0, enabled ? 'UNKNOWN' : 'PAUSED', enabled ? null : monitor.last_checked_at, updatedAt, monitor.id).run(); return json({ success: true, monitor: await monitorWithStats(env, { ...(await env.DB.prepare('SELECT m.*, u.email FROM monitors m JOIN users u ON u.id=m.user_id WHERE m.id=?').bind(monitor.id).first()), enabled }) }); }
