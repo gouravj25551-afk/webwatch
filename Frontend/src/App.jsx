@@ -560,7 +560,7 @@ function BillingPanel({ billingSummary, onChoosePlan }) {
 
   const { plan, planName, paid, renewsAt, cancelAtPeriodEnd, planStatus, monitorLimit, activeMonitorsCount, canManageBilling } = billingSummary
   const renewal = renewsAt ? new Date(renewsAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : null
-  const detail = !plan ? 'No plan yet. Choose one to start monitoring.'
+  const detail = !plan ? (activeMonitorsCount > 0 ? 'No plan. Your websites are paused until you choose one.' : 'No plan yet. Choose one to start monitoring.')
     : !paid ? `Early access: ${monitorLimit} website free, as a thank-you for joining early.`
       : planStatus === 'past_due' ? 'Your last payment failed. Update your card to keep monitoring.'
         : cancelAtPeriodEnd ? `Cancelled. Monitoring stops on ${renewal}.`
@@ -699,14 +699,20 @@ function Sparkline({ monitorId }) {
   )
 }
 
+// A monitor outside the user's plan is not checked, so never show its last result as current.
+function effectiveStatus(monitor) {
+  return monitor.planPaused ? 'PAUSED' : monitor.status
+}
+
 function MonitorCard({ monitor, busy, onCheck, onTestAlert, onToggle, onDelete, onHistory }) {
+  const status = effectiveStatus(monitor)
   return (
     <article className="monitor-card">
       <div className="monitor-head">
-        <div className={`status-dot ${monitor.status.toLowerCase()}`} />
+        <div className={`status-dot ${status.toLowerCase()}`} />
         <div className="monitor-title"><h3>{monitor.name}</h3><a href={monitor.url} target="_blank" rel="noreferrer">{monitor.url}</a></div>
         <Sparkline monitorId={monitor.id} />
-        <span className={`status-badge ${monitor.status.toLowerCase()}`}>{statusLabel(monitor.status)}</span>
+        <span className={`status-badge ${status.toLowerCase()}`}>{statusLabel(status)}</span>
       </div>
       <div className="monitor-metrics">
         <div><span>30-day uptime</span><strong>{monitor.uptimePercentage == null ? '—' : `${monitor.uptimePercentage}%`}</strong></div>
@@ -714,12 +720,14 @@ function MonitorCard({ monitor, busy, onCheck, onTestAlert, onToggle, onDelete, 
         <div><span>HTTP</span><strong>{monitor.lastStatusCode ?? '—'}</strong></div>
         <div><span>Last checked</span><strong>{formatDate(monitor.lastCheckedAt)}</strong></div>
       </div>
-      {monitor.lastError && <p className="monitor-error">{monitor.lastError}</p>}
+      {monitor.planPaused
+        ? <p className="monitor-error">Not being checked: this website is outside your plan. Choose a plan or upgrade to resume checks.</p>
+        : monitor.lastError && <p className="monitor-error">{monitor.lastError}</p>}
       <div className="monitor-footer">
         <span>Every {monitor.intervalMinutes} min · Alerts to {monitor.alertEmail}{monitor.alertEmailVerified ? '' : ' (confirmation pending)'}</span>
         <div className="card-actions">
           <button className="text-button" onClick={() => onHistory(monitor)} disabled={busy}>History</button>
-          <button className="text-button" onClick={() => onCheck(monitor.id)} disabled={busy || !monitor.enabled}>{busy ? 'Working…' : 'Check now'}</button>
+          <button className="text-button" onClick={() => onCheck(monitor.id)} disabled={busy || !monitor.enabled || monitor.planPaused}>{busy ? 'Working…' : 'Check now'}</button>
           <button className="text-button" onClick={() => onTestAlert(monitor.id)} disabled={busy || !monitor.alertEmailVerified}>{busy ? 'Working…' : 'Test alert'}</button>
           <button className="text-button" onClick={() => onToggle(monitor)} disabled={busy}>{monitor.enabled ? 'Pause' : 'Resume'}</button>
           <button className="text-button danger" onClick={() => onDelete(monitor)} disabled={busy}>Delete</button>
@@ -845,9 +853,9 @@ function Dashboard({ user, onLogout, apiOnline }) {
   }, [])
 
   const stats = useMemo(() => ({
-    up: monitors.filter((monitor) => monitor.status === 'UP').length,
-    down: monitors.filter((monitor) => monitor.status === 'DOWN').length,
-    paused: monitors.filter((monitor) => monitor.status === 'PAUSED').length,
+    up: monitors.filter((monitor) => effectiveStatus(monitor) === 'UP').length,
+    down: monitors.filter((monitor) => effectiveStatus(monitor) === 'DOWN').length,
+    paused: monitors.filter((monitor) => effectiveStatus(monitor) === 'PAUSED').length,
   }), [monitors])
 
   async function action(id, request) {
