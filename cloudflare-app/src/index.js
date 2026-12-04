@@ -192,8 +192,8 @@ async function passwordMatches(password, user, env) {
   return computed.hash === user.password_hash;
 }
 function publicUser(user) { return { id: user.id, email: user.email, emailVerified: Boolean(user.email_verified_at), createdAt: user.created_at }; }
-function publicIncident(incident) {
-  return incident && { id: incident.id, monitorId: incident.monitor_id, startedAt: incident.started_at, resolvedAt: incident.resolved_at, startReason: incident.start_reason, notifications: [] };
+function publicIncident(incident, deliveries = []) {
+  return incident && { id: incident.id, monitorId: incident.monitor_id, startedAt: incident.started_at, resolvedAt: incident.resolved_at, startReason: incident.start_reason, notifications: deliveries.map((d) => ({ id: d.id, type: d.type, status: d.status, attempts: d.attempts, sentAt: d.created_at })) };
 }
 function publicMonitor(monitor) {
   return {
@@ -373,8 +373,28 @@ async function checkUrl(url, attempts = 3) {
   }
   return result;
 }
-async function sendAlert(env, monitor, type, result, incidentStartedAt) {
-  if (!monitor.alert_email_verified_at || (type === 'down' && !monitor.alert_on_down) || (type === 'recovery' && !monitor.alert_on_recovery)) return;
+// Sends one email, retrying once after a short pause. Resend allows only a few requests per second,
+// so a burst of alerts can get a 429 that succeeds a moment later. Other 4xx errors (bad address,
+// bad key) won't fix themselves, so they are not retried.
+export async function sendWithRetry(send, { retries = 1, delayMs = 1500, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+  let attempts = 0; let error = null;
+  while (attempts <= retries) {
+    attempts += 1;
+    try {
+      const response = await send();
+      if (response.ok) return { ok: true, attempts, error: null };
+      const body = await response.text().catch(() => '');
+      error = `Email provider returned ${response.status}${body ? `: ${body.slice(0, 160)}` : ''}`;
+      if (response.status >= 400 && response.status < 500 && response.status !== 429) break;
+    } catch (caught) { error = `Email request failed: ${String(caught?.message || caught).slice(0, 160)}`; }
+    if (attempts <= retries) await sleep(delayMs);
+  }
+  return { ok: false, attempts, error };
+}
+// Returns { email: { ok, attempts, error } } when an email was attempted, or null when alerts are off
+// for this monitor. Every attempt is recorded in alert_deliveries.
+async function sendAlert(env, monitor, type, result, incidentStartedAt, incidentId = null) {
+  if (!monitor.alert_email_verified_at || (type === 'down' && !monitor.alert_on_down) || (type === 'recovery' && !monitor.alert_on_recovery)) return null;
   const isTest = type === 'test';
   const recovered = type === 'recovery';
   const site = String(monitor.name || new URL(monitor.url).hostname).replace(/[<>]/g, '');
@@ -388,9 +408,18 @@ async function sendAlert(env, monitor, type, result, incidentStartedAt) {
   const text = `${headline}\n\n${message}\n${detail}\n\nMonitored address: ${monitor.url}\n\nYou are receiving this because this address gets alerts for this WebWatch monitor.`;
   const html = `<!doctype html><html><body style="margin:0;background:#f5f8f6;font-family:Arial,sans-serif;color:#17231d"><div style="max-width:560px;margin:24px auto;background:#ffffff;border:1px solid #dce7df;border-radius:12px;overflow:hidden"><div style="padding:20px 24px;background:#10261c;color:#ffffff;font-size:18px;font-weight:700">WebWatch</div><div style="padding:28px 24px"><p style="margin:0 0 10px;color:${recovered ? '#08764f' : '#9b3a3a'};font-weight:700">${recovered ? 'RECOVERY CONFIRMED' : 'MONITORING ALERT'}</p><h1 style="font-size:22px;line-height:1.3;margin:0 0 14px">${headline}</h1><p style="line-height:1.55;margin:0 0 12px">${message}</p><p style="line-height:1.55;margin:0 0 18px"><strong>${recovered ? 'Details' : 'Check result'}:</strong> ${detail.replace(/[<>]/g, '')}</p><p style="margin:0;padding:12px;background:#f5f8f6;border-radius:8px;word-break:break-word"><a href="${monitor.url}" style="color:#08764f">${monitor.url}</a></p><p style="margin:22px 0 0;color:#637169;font-size:12px;line-height:1.5">You are receiving this because this address gets alerts for this WebWatch monitor.</p></div></div></body></html>`;
   const jobs = [];
+  let email = null;
   if (env.RESEND_API_KEY && env.ALERT_FROM) {
-    const team = await teamAlertEmails(env, monitor.user_id);
-    jobs.push(fetch('https://api.resend.com/emails', { method: 'POST', headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify(alertEmailBody({ from: env.ALERT_FROM, primary: monitor.alert_email, team, subject, html, text })) }));
+    jobs.push((async () => {
+      const team = await teamAlertEmails(env, monitor.user_id);
+      const body = JSON.stringify(alertEmailBody({ from: env.ALERT_FROM, primary: monitor.alert_email, team, subject, html, text }));
+      email = await sendWithRetry(() => fetch('https://api.resend.com/emails', { method: 'POST', headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' }, body }));
+      if (!email.ok) console.error('Alert email failed', { monitorId: monitor.id, type, attempts: email.attempts, error: email.error });
+      try {
+        await env.DB.prepare('INSERT INTO alert_deliveries (id, monitor_id, incident_id, type, status, attempts, recipients, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(id(), monitor.id, incidentId, type, email.ok ? 'SENT' : 'FAILED', email.attempts, 1 + team.length, email.error, now()).run();
+      } catch (caught) { console.error('Could not record alert delivery', caught?.message || caught); }
+    })());
   }
   const slackWebhooks = await slackWebhooksForUser(env, monitor.user_id);
   if (slackWebhooks.length) {
@@ -400,6 +429,7 @@ async function sendAlert(env, monitor, type, result, incidentStartedAt) {
     jobs.push(sendSlackMessage(slackWebhooks, slackText));
   }
   await Promise.allSettled(jobs);
+  return email ? { email } : null;
 }
 async function runMonitor(env, monitor) {
   const result = await checkUrl(monitor.url);
@@ -413,13 +443,15 @@ async function runMonitor(env, monitor) {
   if (result.isUp) {
     if (activeIncident) { statements.push(env.DB.prepare('UPDATE incidents SET resolved_at = ? WHERE id = ?').bind(checkedAt, activeIncident.id)); }
     statements.push(env.DB.prepare("UPDATE monitors SET status = 'UP', last_checked_at = ?, last_status_code = ?, last_response_time_ms = ?, last_error = NULL, consecutive_failures = 0, updated_at = ? WHERE id = ?").bind(checkedAt, result.statusCode, result.responseTimeMs, checkedAt, monitor.id));
-  } else {
-    if (!activeIncident) { statements.push(env.DB.prepare('INSERT INTO incidents (id, monitor_id, started_at, start_reason) VALUES (?, ?, ?, ?)').bind(id(), monitor.id, checkedAt, result.error || `HTTP ${result.statusCode}`)); }
+  }
+  const newIncidentId = !result.isUp && !activeIncident ? id() : null;
+  if (!result.isUp) {
+    if (newIncidentId) { statements.push(env.DB.prepare('INSERT INTO incidents (id, monitor_id, started_at, start_reason) VALUES (?, ?, ?, ?)').bind(newIncidentId, monitor.id, checkedAt, result.error || `HTTP ${result.statusCode}`)); }
     statements.push(env.DB.prepare("UPDATE monitors SET status = 'DOWN', last_checked_at = ?, last_status_code = ?, last_response_time_ms = ?, last_error = ?, consecutive_failures = consecutive_failures + 1, updated_at = ? WHERE id = ?").bind(checkedAt, result.statusCode, result.responseTimeMs, result.error, checkedAt, monitor.id));
   }
   await env.DB.batch(statements);
-  if (result.isUp && activeIncident) await sendAlert(env, monitor, 'recovery', result, activeIncident.started_at);
-  if (!result.isUp && !activeIncident) await sendAlert(env, monitor, 'down', result, checkedAt);
+  if (result.isUp && activeIncident) await sendAlert(env, monitor, 'recovery', result, activeIncident.started_at, activeIncident.id);
+  if (newIncidentId) await sendAlert(env, monitor, 'down', result, checkedAt, newIncidentId);
   return (await env.DB.prepare('SELECT * FROM monitors WHERE id = ?').bind(monitor.id).first());
 }
 // Uptime over the last `days` UTC days (today included) from the daily totals: at most `days` rows
@@ -703,7 +735,8 @@ async function api(request, env) {
     const monitor = await env.DB.prepare('SELECT m.*, u.email FROM monitors m JOIN users u ON u.id = m.user_id WHERE m.id = ? AND m.user_id = ?').bind(testAlertMatch[1], user.id).first();
     if (!monitor) return error('Monitor not found', 404);
     if (!monitor.alert_email_verified_at) return error('Confirm the alert email before sending a test alert.', 409);
-    await sendAlert(env, monitor, 'test', { attempts: 1, error: null, statusCode: null }, null);
+    const sent = await sendAlert(env, monitor, 'test', { attempts: 1, error: null, statusCode: null }, null);
+    if (sent?.email && !sent.email.ok) return error('The test alert email could not be sent. Please try again in a minute.', 502);
     return json({ success: true, message: env.SLACK_ENABLED === 'true' ? 'Test alert sent to your verified email and connected Slack channels.' : 'Test email alert sent to your verified email.' });
   }
   const match = path.match(/^\/api\/monitors\/([^/]+)(?:\/(check|history))?$/); if (!match) return error('Route not found', 404);
@@ -723,7 +756,12 @@ async function api(request, env) {
     const incidents = await env.DB.prepare('SELECT * FROM incidents WHERE monitor_id = ? AND started_at >= ? ORDER BY started_at DESC LIMIT 100').bind(monitor.id, since).all();
     // Uptime covers the whole period from the daily totals, not just the checks returned above.
     const { uptimePercentage } = await uptimeStats(env, monitor.id, days);
-    return json({ success: true, monitor: publicMonitor(monitor), checks: checks.results.map(publicCheck), incidents: incidents.results.map(publicIncident), uptimePercentage, days });
+    // Alert emails sent (or failed) for these incidents, so the history shows whether anyone was told.
+    const deliveries = incidents.results.length
+      ? (await env.DB.prepare('SELECT id, incident_id, type, status, attempts, created_at FROM alert_deliveries WHERE monitor_id = ? AND incident_id IS NOT NULL AND created_at >= ? ORDER BY created_at').bind(monitor.id, since).all()).results
+      : [];
+    const byIncident = (incidentId) => deliveries.filter((delivery) => delivery.incident_id === incidentId);
+    return json({ success: true, monitor: publicMonitor(monitor), checks: checks.results.map(publicCheck), incidents: incidents.results.map((incident) => publicIncident(incident, byIncident(incident.id))), uptimePercentage, days });
   }
   if (request.method === 'DELETE') { await env.DB.prepare('DELETE FROM monitors WHERE id = ? AND user_id = ?').bind(monitor.id, user.id).run(); return json({ success: true }); }
   if (request.method === 'PATCH') { const body = await request.json(); const enabled = typeof body.enabled === 'boolean' ? body.enabled : Boolean(monitor.enabled); const interval = body.intervalMinutes === undefined ? monitor.interval_minutes : Number(body.intervalMinutes); if (![5, 10, 15].includes(interval)) return error('Interval must be 5, 10, or 15 minutes'); const target = body.url === undefined ? null : validUrl(body.url); if (body.url !== undefined && !target) return error('Enter a public HTTP or HTTPS URL'); const updatedAt = now(); await env.DB.prepare("UPDATE monitors SET name = ?, url = ?, interval_minutes = ?, enabled = ?, status = ?, last_checked_at = ?, updated_at = ? WHERE id = ?").bind(typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 80) : monitor.name, target?.toString() || monitor.url, interval, enabled ? 1 : 0, enabled ? 'UNKNOWN' : 'PAUSED', enabled ? null : monitor.last_checked_at, updatedAt, monitor.id).run(); return json({ success: true, monitor: await monitorWithStats(env, { ...(await env.DB.prepare('SELECT m.*, u.email FROM monitors m JOIN users u ON u.id=m.user_id WHERE m.id=?').bind(monitor.id).first()), enabled }) }); }
