@@ -685,7 +685,8 @@ function Sparkline({ monitorId }) {
 
   useEffect(() => {
     let active = true
-    api(`/api/monitors/${monitorId}/history?days=7`)
+    // The sparkline draws 20 points, so ask for 20 checks instead of up to 500.
+    api(`/api/monitors/${monitorId}/history?days=7&limit=20`)
       .then((data) => {
         if (!active) return
         setPoints(data.checks.slice(0, 20).reverse().map((check) => ({ v: check.responseTimeMs, up: check.isUp })))
@@ -948,8 +949,12 @@ function Dashboard({ user, onLogout, apiOnline }) {
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- load remote dashboard data after mount
     loadData(true).finally(() => setLoading(false))
-    const timer = setInterval(() => loadData(true), 30_000)
-    return () => clearInterval(timer)
+    // Checks run every 5+ minutes, so refreshing once a minute is plenty. Hidden tabs don't poll at
+    // all (each poll costs Worker requests and database reads) and catch up as soon as they're shown.
+    const refreshIfVisible = () => { if (document.visibilityState === 'visible') loadData(true) }
+    const timer = setInterval(refreshIfVisible, 60_000)
+    document.addEventListener('visibilitychange', refreshIfVisible)
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', refreshIfVisible) }
   }, [])
 
   const stats = useMemo(() => ({
