@@ -791,7 +791,7 @@ function TeamAlerts({ billingSummary, onChoosePlan }) {
   if (!isPro) {
     return (
       <div className="alert-channel">
-        <div><b>Team alerts</b><p>Send every alert to up to 4 teammates too, so nobody misses an outage.</p></div>
+        <div><b>Team alerts</b><p>Loop in up to 4 teammates.</p></div>
         <div className="channel-actions"><span className="channel-tag pro">Pro</span><button type="button" className="secondary pill" onClick={onChoosePlan}>Upgrade</button></div>
       </div>
     )
@@ -802,7 +802,7 @@ function TeamAlerts({ billingSummary, onChoosePlan }) {
   return (
     <div className="alert-channel team-channel">
       <div className="team-head">
-        <div><b>Team alerts</b><p>{used ? `${used} of ${team.allowed} teammates. Each one confirms by email before their alerts start.` : `Add up to ${team.allowed} teammates. They get every alert once they confirm by email.`}</p></div>
+        <div><b>Team alerts</b><p>{used ? `${used} of ${team.allowed} teammates added.` : `Loop in up to ${team.allowed} teammates.`}</p></div>
         <span className={`channel-tag${anyConfirmed ? ' active' : ' pro'}`}>{anyConfirmed ? 'Active' : 'Pro'}</span>
       </div>
       {used > 0 && (
@@ -866,12 +866,12 @@ function IntegrationsPanel({ slackEnabled: billingEnabled, billingSummary, onCho
 
   return (
     <section className="integrations-panel" id="integrations">
-      <div className="integration-heading"><div><span className="eyebrow">Alert channels</span><h2>Where your alerts go</h2><p>{billingEnabled ? 'Connect Slack, choose a channel, and WebWatch will deliver alerts there.' : 'WebWatch retries before it alerts you, so one slow response never sets off a false alarm.'}</p></div>{billingEnabled && slack?.configured && <span className="status-badge up">Slack connected</span>}</div>
+      <div className="integration-heading"><div><span className="eyebrow">Alerts</span><h2>Stay in the loop</h2><p>{billingEnabled ? 'Connect Slack, choose a channel, and WebWatch will deliver alerts there.' : 'We check three times before we alert you.'}</p></div>{billingEnabled && slack?.configured && <span className="status-badge up">Slack connected</span>}</div>
       {!billingEnabled ? (
         <div className="alert-channels">
-          <div className="alert-channel"><div><b>Email</b><p>Down and recovery alerts go to the email set on each website. Use Test alert on a site to see one.</p></div><span className="channel-tag active">Active</span></div>
+          <div className="alert-channel"><div><b>Email</b><p>When a site goes down, and when it's back.</p></div><span className="channel-tag active">Active</span></div>
           <TeamAlerts billingSummary={billingSummary} onChoosePlan={onChoosePlan} />
-          <div className="alert-channel"><div><b>Slack</b><p>Get the same alerts in a Slack channel.</p></div><span className="channel-tag">Coming soon</span></div>
+          <div className="alert-channel"><div><b>Slack</b><p>Alerts in your channel.</p></div><span className="channel-tag">Coming soon</span></div>
         </div>
       ) : loading ? <p className="subtle">Loading integrations…</p> : slack?.configured ? <div className="integration-connected"><span>Slack alerts are on for your monitors.</span><button className="text-button danger" onClick={remove} disabled={saving}>{saving ? 'Working…' : 'Disconnect Slack'}</button></div> : (
         <div className="integration-form"><div><b>Slack</b><p>Authorize WebWatch, then select the channel that should receive your alerts.</p></div><button type="button" className="primary pill" onClick={connect} disabled={saving}>{saving ? 'Opening Slack…' : 'Connect Slack'}</button></div>
