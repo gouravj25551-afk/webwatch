@@ -405,7 +405,11 @@ async function runMonitor(env, monitor) {
   const result = await checkUrl(monitor.url);
   const checkedAt = now();
   const activeIncident = await env.DB.prepare('SELECT id, started_at FROM incidents WHERE monitor_id = ? AND resolved_at IS NULL ORDER BY started_at DESC LIMIT 1').bind(monitor.id).first();
-  const statements = [env.DB.prepare('INSERT INTO checks (id, monitor_id, is_up, status_code, response_time_ms, error, attempts, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(id(), monitor.id, result.isUp ? 1 : 0, result.statusCode, result.responseTimeMs, result.error, result.attempts, checkedAt)];
+  const statements = [
+    env.DB.prepare('INSERT INTO checks (id, monitor_id, is_up, status_code, response_time_ms, error, attempts, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(id(), monitor.id, result.isUp ? 1 : 0, result.statusCode, result.responseTimeMs, result.error, result.attempts, checkedAt),
+    // Daily totals behind every uptime figure (see uptimeStats).
+    env.DB.prepare('INSERT INTO monitor_daily_stats (monitor_id, day, total, up) VALUES (?, ?, 1, ?) ON CONFLICT (monitor_id, day) DO UPDATE SET total = total + 1, up = up + excluded.up').bind(monitor.id, checkedAt.slice(0, 10), result.isUp ? 1 : 0),
+  ];
   if (result.isUp) {
     if (activeIncident) { statements.push(env.DB.prepare('UPDATE incidents SET resolved_at = ? WHERE id = ?').bind(checkedAt, activeIncident.id)); }
     statements.push(env.DB.prepare("UPDATE monitors SET status = 'UP', last_checked_at = ?, last_status_code = ?, last_response_time_ms = ?, last_error = NULL, consecutive_failures = 0, updated_at = ? WHERE id = ?").bind(checkedAt, result.statusCode, result.responseTimeMs, checkedAt, monitor.id));
@@ -418,11 +422,18 @@ async function runMonitor(env, monitor) {
   if (!result.isUp && !activeIncident) await sendAlert(env, monitor, 'down', result, checkedAt);
   return (await env.DB.prepare('SELECT * FROM monitors WHERE id = ?').bind(monitor.id).first());
 }
+// Uptime over the last `days` UTC days (today included) from the daily totals: at most `days` rows
+// read, where counting raw checks read every check in the window (~8,600 rows per 30 days at 5 min).
+async function uptimeStats(env, monitorId, days) {
+  const firstDay = new Date(Date.now() - (days - 1) * DAY).toISOString().slice(0, 10);
+  const row = await env.DB.prepare('SELECT COALESCE(SUM(total), 0) AS total, COALESCE(SUM(up), 0) AS up FROM monitor_daily_stats WHERE monitor_id = ? AND day >= ?').bind(monitorId, firstDay).first();
+  const total = Number(row?.total || 0);
+  return { totalChecks: total, uptimePercentage: total ? Number((Number(row.up) / total * 100).toFixed(2)) : null };
+}
 async function monitorWithStats(env, monitor) {
-  const since = new Date(Date.now() - 30 * DAY).toISOString();
-  const stats = await env.DB.prepare('SELECT COUNT(*) AS total, COALESCE(SUM(is_up), 0) AS successful FROM checks WHERE monitor_id = ? AND checked_at >= ?').bind(monitor.id, since).first();
+  const stats = await uptimeStats(env, monitor.id, 30);
   const activeIncident = await env.DB.prepare('SELECT * FROM incidents WHERE monitor_id = ? AND resolved_at IS NULL ORDER BY started_at DESC LIMIT 1').bind(monitor.id).first();
-  return { ...publicMonitor(monitor), uptimePercentage: stats.total ? Number((stats.successful / stats.total * 100).toFixed(2)) : null, totalChecks: stats.total, activeIncident: publicIncident(activeIncident) };
+  return { ...publicMonitor(monitor), uptimePercentage: stats.uptimePercentage, totalChecks: stats.totalChecks, activeIncident: publicIncident(activeIncident) };
 }
 async function api(request, env) {
   const url = new URL(request.url); const path = url.pathname;
@@ -702,7 +713,18 @@ async function api(request, env) {
     if (planPausedIds(user, owned).has(monitor.id)) return json({ success: false, message: 'This website is outside your plan, so it is not being checked. Choose a plan to resume checks.', requiresPayment: true }, 402);
     return json({ success: true, monitor: await monitorWithStats(env, await runMonitor(env, monitor)) });
   }
-  if (match[2] === 'history' && request.method === 'GET') { const days = [1, 7, 30].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 7; const since = new Date(Date.now() - days * DAY).toISOString(); const checks = await env.DB.prepare('SELECT * FROM checks WHERE monitor_id = ? AND checked_at >= ? ORDER BY checked_at DESC LIMIT 500').bind(monitor.id, since).all(); const incidents = await env.DB.prepare('SELECT * FROM incidents WHERE monitor_id = ? AND started_at >= ? ORDER BY started_at DESC LIMIT 100').bind(monitor.id, since).all(); const up = checks.results.filter((check) => check.is_up).length; return json({ success: true, monitor: publicMonitor(monitor), checks: checks.results.map(publicCheck), incidents: incidents.results.map(publicIncident), uptimePercentage: checks.results.length ? Number((up / checks.results.length * 100).toFixed(2)) : null, days }); }
+  if (match[2] === 'history' && request.method === 'GET') {
+    const days = [1, 7, 30].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 7;
+    // limit: how many recent checks to return (the dashboard's mini chart only needs 20).
+    const requested = Number.parseInt(url.searchParams.get('limit'), 10);
+    const limit = Number.isFinite(requested) ? Math.min(Math.max(requested, 1), 500) : 500;
+    const since = new Date(Date.now() - days * DAY).toISOString();
+    const checks = await env.DB.prepare('SELECT * FROM checks WHERE monitor_id = ? AND checked_at >= ? ORDER BY checked_at DESC LIMIT ?').bind(monitor.id, since, limit).all();
+    const incidents = await env.DB.prepare('SELECT * FROM incidents WHERE monitor_id = ? AND started_at >= ? ORDER BY started_at DESC LIMIT 100').bind(monitor.id, since).all();
+    // Uptime covers the whole period from the daily totals, not just the checks returned above.
+    const { uptimePercentage } = await uptimeStats(env, monitor.id, days);
+    return json({ success: true, monitor: publicMonitor(monitor), checks: checks.results.map(publicCheck), incidents: incidents.results.map(publicIncident), uptimePercentage, days });
+  }
   if (request.method === 'DELETE') { await env.DB.prepare('DELETE FROM monitors WHERE id = ? AND user_id = ?').bind(monitor.id, user.id).run(); return json({ success: true }); }
   if (request.method === 'PATCH') { const body = await request.json(); const enabled = typeof body.enabled === 'boolean' ? body.enabled : Boolean(monitor.enabled); const interval = body.intervalMinutes === undefined ? monitor.interval_minutes : Number(body.intervalMinutes); if (![5, 10, 15].includes(interval)) return error('Interval must be 5, 10, or 15 minutes'); const target = body.url === undefined ? null : validUrl(body.url); if (body.url !== undefined && !target) return error('Enter a public HTTP or HTTPS URL'); const updatedAt = now(); await env.DB.prepare("UPDATE monitors SET name = ?, url = ?, interval_minutes = ?, enabled = ?, status = ?, last_checked_at = ?, updated_at = ? WHERE id = ?").bind(typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 80) : monitor.name, target?.toString() || monitor.url, interval, enabled ? 1 : 0, enabled ? 'UNKNOWN' : 'PAUSED', enabled ? null : monitor.last_checked_at, updatedAt, monitor.id).run(); return json({ success: true, monitor: await monitorWithStats(env, { ...(await env.DB.prepare('SELECT m.*, u.email FROM monitors m JOIN users u ON u.id=m.user_id WHERE m.id=?').bind(monitor.id).first()), enabled }) }); }
   return error('Route not found', 404);
@@ -739,6 +761,27 @@ async function schedulerHealth(env) {
     FROM monitors m JOIN users u ON u.id = m.user_id WHERE ${SCHEDULED_MONITOR_SQL}`).bind(now()).first();
   return { lastCheckAt: row?.lastCheckAt || null, overdueMonitors: Number(row?.overdue || 0) };
 }
+// Raw checks are only shown for the last 30 days and uptime comes from monitor_daily_stats, so checks
+// older than 90 days are deleted a batch at a time. Checks are inserted in time order, so the oldest
+// rows have the lowest rowids: one row read per run tells us whether there is anything to delete, and
+// a delete reads only its batch, never the whole table.
+const CHECK_RETENTION_DAYS = 90;
+const CHECK_PRUNE_BATCH = 50;
+const DAILY_STATS_RETENTION_DAYS = 400;
+export async function pruneOldData(env, at = new Date()) {
+  const checksCutoff = new Date(at.getTime() - CHECK_RETENTION_DAYS * DAY).toISOString();
+  const oldest = await env.DB.prepare('SELECT checked_at FROM checks ORDER BY rowid LIMIT 1').first();
+  let checksDeleted = 0;
+  if (oldest && oldest.checked_at < checksCutoff) {
+    const result = await env.DB.prepare('DELETE FROM checks WHERE rowid IN (SELECT rowid FROM checks ORDER BY rowid LIMIT ?) AND checked_at < ?').bind(CHECK_PRUNE_BATCH, checksCutoff).run();
+    checksDeleted = result?.meta?.changes || 0;
+  }
+  // Daily totals are tiny (one row per site per day); trim them once a day.
+  if (at.getUTCHours() === 3 && at.getUTCMinutes() === 0) {
+    await env.DB.prepare('DELETE FROM monitor_daily_stats WHERE day < ?').bind(new Date(at.getTime() - DAILY_STATS_RETENTION_DAYS * DAY).toISOString().slice(0, 10)).run();
+  }
+  return { checksDeleted };
+}
 export default {
   async fetch(request, env) {
     const headers = cors(request, env); if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
@@ -753,5 +796,6 @@ export default {
     response.headers.set('strict-transport-security', 'max-age=31536000; includeSubDomains');
     return response;
   },
-  async scheduled(controller, env, ctx) { ctx.waitUntil(runScheduled(env)); },
+  // Cleanup runs beside the checks so a cleanup error can never delay monitoring.
+  async scheduled(controller, env, ctx) { ctx.waitUntil(Promise.allSettled([runScheduled(env), pruneOldData(env)])); },
 };
