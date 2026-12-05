@@ -370,7 +370,7 @@ export const GUIDES = [
 <h2>How to fix it</h2>
 
 <h3>1. Check whether your origin server is actually reachable</h3>
-<p>Before touching Cloudflare settings, confirm the server itself is up. Try connecting directly, bypassing Cloudflare, to see if the problem is on the origin side or in between. WebWatch's <a href="/tools/website-down-checker/">website down checker</a> is a quick way to check reachability from outside your own network, which also rules out the possibility that it's just your local connection or ISP acting up.</p>
+<p>Before touching Cloudflare settings, confirm the server itself is up. First, use WebWatch's <a href="/tools/website-down-checker/">website down checker</a> to confirm the error is happening for everyone, not just on your own connection or ISP. Then test your origin directly, bypassing Cloudflare, by sending the request straight to your server's IP address: <code>curl -I --resolve example.com:443:203.0.113.10 https://example.com/</code> (replace the domain and IP with your own). If that direct request hangs or fails, the problem is on your server or its network. If it works, look at the path between Cloudflare and your origin.</p>
 
 <h3>2. Check your server's resource usage and logs</h3>
 <p>If the server is reachable but slow to respond, check CPU, memory, and active connection counts. A web server pinned at 100% CPU or out of worker processes/threads will accept the TCP connection late or not at all. Restarting an overloaded web server process (nginx, Apache, PHP-FPM, etc.) is sometimes enough to clear a 522 that started after a traffic spike.</p>
