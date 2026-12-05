@@ -344,4 +344,51 @@ export const GUIDES = [
 <p><strong>Can a CDN fix a slow response time?</strong> A CDN helps a lot with static assets (images, CSS, JS) and can cache full HTML responses for pages that don't change per-user, but it won't speed up a genuinely slow database query or API call happening on every dynamic request — that has to be fixed at the source.</p>
 `,
   },
+  {
+    slug: 'cloudflare-error-522-connection-timed-out',
+    title: 'Cloudflare Error 522: Connection Timed Out — What It Means and How to Fix It',
+    description: 'Cloudflare 522 means your origin server didn\'t respond to Cloudflare\'s connection attempt in time. Here\'s what causes it and how to fix it.',
+    datePublished: '2026-12-05',
+    readingTime: '4 min read',
+    html: `
+<p>A Cloudflare 522 error means Cloudflare tried to open a connection to your origin server and never got a response in time, so it gave up and showed this page to your visitor instead. It's not a Cloudflare outage — it's Cloudflare telling you it couldn't reach your server, or your server took too long to answer.</p>
+
+<p>This is different from a timeout that happens after Cloudflare connects but your server is slow to send data back (that's a 524). A 522 happens earlier: the TCP connection itself either failed outright or wasn't established within Cloudflare's connection timeout window.</p>
+
+<h2>What causes a 522</h2>
+
+<p>A few things typically cause this, roughly in order of how often they show up:</p>
+
+<ul>
+<li><strong>The origin server is down or unresponsive.</strong> The web server process crashed, the host rebooted, or the machine is out of resources (CPU, memory, or open connections maxed out) and can't accept new connections.</li>
+<li><strong>A firewall is blocking Cloudflare's IP ranges.</strong> If your server firewall, security group, or hosting provider's network rules don't allow traffic from Cloudflare's published IP ranges, the connection attempt just hangs until it times out.</li>
+<li><strong>Network routing problems between Cloudflare and your origin.</strong> Sometimes the issue isn't your server or Cloudflare individually, but the path between them — a routing issue at your hosting provider or an upstream network.</li>
+<li><strong>The web server is overloaded and not accepting new connections fast enough.</strong> This looks similar to "server is down" from Cloudflare's side, but the server is technically up — it's just too busy to respond before the timeout.</li>
+<li><strong>Incorrect DNS or origin configuration.</strong> If the DNS record behind the Cloudflare-proxied hostname points to the wrong IP, or an old IP that no longer serves traffic, connections will fail or hang.</li>
+</ul>
+
+<h2>How to fix it</h2>
+
+<h3>1. Check whether your origin server is actually reachable</h3>
+<p>Before touching Cloudflare settings, confirm the server itself is up. First, use WebWatch's <a href="/tools/website-down-checker/">website down checker</a> to confirm the error is happening for everyone, not just on your own connection or ISP. Then test your origin directly, bypassing Cloudflare, by sending the request straight to your server's IP address: <code>curl -I --resolve example.com:443:203.0.113.10 https://example.com/</code> (replace the domain and IP with your own). If that direct request hangs or fails, the problem is on your server or its network. If it works, look at the path between Cloudflare and your origin.</p>
+
+<h3>2. Check your server's resource usage and logs</h3>
+<p>If the server is reachable but slow to respond, check CPU, memory, and active connection counts. A web server pinned at 100% CPU or out of worker processes/threads will accept the TCP connection late or not at all. Restarting an overloaded web server process (nginx, Apache, PHP-FPM, etc.) is sometimes enough to clear a 522 that started after a traffic spike.</p>
+
+<h3>3. Confirm your firewall allows Cloudflare's IP ranges</h3>
+<p>If you run a firewall on the origin server or through your hosting provider's network/security group settings, make sure inbound traffic from Cloudflare's IP ranges is allowed on the ports Cloudflare connects on (typically 80 and 443). Cloudflare publishes its current IP ranges, and these can change over time, so if your firewall rules are old or were set up manually, re-check them against the current list rather than assuming they're still correct.</p>
+
+<h3>4. Verify your DNS record points to the right origin</h3>
+<p>In your Cloudflare DNS settings, confirm the proxied (orange-cloud) A or CNAME record for the affected hostname points to your current server IP. If you've migrated hosts, resized a server, or changed providers recently, a stale DNS entry pointing at an old IP will produce exactly this error.</p>
+
+<h3>5. Check with your hosting provider</h3>
+<p>If the server looks healthy, the firewall looks fine, and DNS is correct, the problem may be network-level between your host and Cloudflare. Your hosting provider's status page or support team can tell you if there's a known routing or network issue on their end.</p>
+
+<h2>522 vs. other 5xx errors</h2>
+<p>Cloudflare has several similar-looking error codes that mean different things — 521, 523, and 524 are related but distinct from 522, and mixing them up can send you down the wrong troubleshooting path. See our <a href="/guides/5xx-server-errors-explained/">guide to 5xx server errors</a> for how to tell them apart.</p>
+
+<h2>Keeping ahead of it</h2>
+<p>A 522 that only lasts a few seconds is easy to miss if you're not watching for it, but one that lasts minutes or hours means real visitors are hitting an error page. Monitoring your site from the outside — the way a visitor or Cloudflare would see it — means you find out within minutes instead of waiting for a customer to tell you.</p>
+`,
+  },
 ]
