@@ -8,7 +8,6 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(__dirname, '..')
 const DIST = join(ROOT, 'dist')
 const SITE = 'https://webwatch.site'
-const TODAY = new Date().toISOString().slice(0, 10)
 
 const MARK_SVG = `<svg viewBox="0 0 40 24" fill="none" aria-hidden="true"><path d="M1.5 12H12.5M27.5 12H38.5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><ellipse cx="20" cy="12" rx="7.5" ry="5.6" stroke="currentColor" stroke-width="2.6"/><circle cx="20" cy="12" r="2.9" fill="currentColor"/></svg>`
 
@@ -24,8 +23,39 @@ function themeScript() {
   return `<script>try{document.body.className=localStorage.getItem('webwatch-theme')==='dark'?'theme-dark':'theme-light'}catch(e){document.body.className='theme-light'}</script>`
 }
 
-function headTags({ title, description, canonical, ogImage, jsonLd, styleTag }) {
-  const ld = (jsonLd || []).map((obj) => `<script type="application/ld+json">${JSON.stringify(obj)}</script>`).join('\n')
+// Escape text placed inside an HTML attribute or <title>, so quotes in copy can't break the tag.
+function attr(value) {
+  return String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+// Keep a page title within roughly what Google shows (~60 chars): add the brand only if it fits.
+function pageTitle(title, suffix = ' · WebWatch') {
+  return (title + suffix).length <= 60 ? title + suffix : title
+}
+
+function jsonLdTag(obj) {
+  return `<script type="application/ld+json">${JSON.stringify(obj).replace(/</g, '\\u003c')}</script>`
+}
+
+const LOGO = `${SITE}/android-chrome-512x512.png`
+const PUBLISHER = { '@type': 'Organization', name: 'WebWatch', url: `${SITE}/`, logo: { '@type': 'ImageObject', url: LOGO } }
+
+function breadcrumbs(items) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: items.map((item, i) => ({ '@type': 'ListItem', position: i + 1, name: item.name, item: `${SITE}${item.path}` })),
+  }
+}
+
+function headTags({ title: rawTitle, description: rawDescription, canonical, ogImage, jsonLd, styleTag, noindex = false }) {
+  const ld = (jsonLd || []).map(jsonLdTag).join('\n')
+  const title = attr(rawTitle)
+  const description = attr(rawDescription)
+  const indexTags = noindex
+    ? '<meta name="robots" content="noindex" />'
+    : `<link rel="canonical" href="${canonical}" />`
+  const ogUrl = canonical ? `\n<meta property="og:url" content="${canonical}" />` : ''
   return `<meta charset="UTF-8" />
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
@@ -34,12 +64,11 @@ function headTags({ title, description, canonical, ogImage, jsonLd, styleTag }) 
 <link rel="manifest" href="/site.webmanifest" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <meta name="description" content="${description}" />
-<link rel="canonical" href="${canonical}" />
+${indexTags}
 <title>${title}</title>
-<meta property="og:type" content="website" />
+<meta property="og:type" content="${jsonLd && jsonLd.some((o) => o['@type'] === 'Article') ? 'article' : 'website'}" />
 <meta property="og:title" content="${title}" />
-<meta property="og:description" content="${description}" />
-<meta property="og:url" content="${canonical}" />
+<meta property="og:description" content="${description}" />${ogUrl}
 <meta property="og:image" content="${SITE}${ogImage || '/og-image.png'}" />
 <meta property="og:site_name" content="WebWatch" />
 <meta name="twitter:card" content="summary_large_image" />
@@ -190,12 +219,18 @@ function guidePage(guide) {
     headline: guide.title,
     description: guide.description,
     datePublished: guide.datePublished,
-    dateModified: guide.datePublished,
-    author: { '@type': 'Person', name: 'Gourav Jain' },
-    publisher: { '@type': 'Organization', name: 'WebWatch' },
+    dateModified: guide.dateModified || guide.datePublished,
+    image: `${SITE}/og-image.png`,
+    url: canonical,
+    author: { '@type': 'Person', name: 'Gourav Jain', url: 'https://x.com/gourav_jain_7' },
+    publisher: PUBLISHER,
     mainEntityOfPage: canonical,
-  }]
-  const head = headTags({ title: `${guide.title} · WebWatch Guides`, description: guide.description, canonical, jsonLd, styleTag })
+  }, breadcrumbs([
+    { name: 'Home', path: '/' },
+    { name: 'Guides', path: '/guides/' },
+    { name: guide.title, path: `/guides/${guide.slug}/` },
+  ])]
+  const head = headTags({ title: pageTitle(guide.title), description: guide.description, canonical, jsonLd, styleTag })
   const body = `
 ${nav()}
 <main class="content-page">
@@ -220,9 +255,20 @@ function guidesIndexPage() {
   const { styleTag } = readAssetTags()
   const canonical = `${SITE}/guides/`
   const head = headTags({
-    title: 'Guides · WebWatch',
+    title: 'Uptime Monitoring Guides · WebWatch',
     description: 'Plain-English guides to uptime monitoring, HTTP status codes, response time, and keeping your website or API reliable.',
     canonical,
+    jsonLd: [{
+      '@context': 'https://schema.org',
+      '@type': 'CollectionPage',
+      name: 'WebWatch Guides',
+      url: canonical,
+      publisher: PUBLISHER,
+      mainEntity: {
+        '@type': 'ItemList',
+        itemListElement: GUIDES.map((g, i) => ({ '@type': 'ListItem', position: i + 1, url: `${SITE}/guides/${g.slug}/`, name: g.title })),
+      },
+    }, breadcrumbs([{ name: 'Home', path: '/' }, { name: 'Guides', path: '/guides/' }])],
     styleTag,
   })
   const cards = GUIDES.map((g) => `<a class="guide-index-card" href="/guides/${g.slug}/"><h2>${g.title}</h2><p>${g.description}</p></a>`).join('')
@@ -247,6 +293,17 @@ function downCheckerPage() {
     title: 'Is My Website Down? Free Website Down Checker · WebWatch',
     description: 'Check instantly if a website is down for everyone or just you. Free, no account needed — powered by WebWatch.',
     canonical,
+    jsonLd: [{
+      '@context': 'https://schema.org',
+      '@type': 'WebApplication',
+      name: 'Website Down Checker',
+      url: canonical,
+      description: 'Check whether a website or API is down for everyone or just you.',
+      applicationCategory: 'UtilitiesApplication',
+      operatingSystem: 'Any (web-based)',
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      publisher: PUBLISHER,
+    }, breadcrumbs([{ name: 'Home', path: '/' }, { name: 'Website Down Checker', path: '/tools/website-down-checker/' }])],
     styleTag,
   })
   const body = `
@@ -301,6 +358,17 @@ function uptimeCalculatorPage() {
     title: 'Uptime Calculator: % to Allowed Downtime · WebWatch',
     description: 'Convert an uptime percentage (99%, 99.9%, 99.99%...) into allowed downtime per day, week, month, and year — or the other way around.',
     canonical,
+    jsonLd: [{
+      '@context': 'https://schema.org',
+      '@type': 'WebApplication',
+      name: 'Uptime Calculator',
+      url: canonical,
+      description: 'Convert an uptime percentage into allowed downtime per day, week, month and year.',
+      applicationCategory: 'UtilitiesApplication',
+      operatingSystem: 'Any (web-based)',
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      publisher: PUBLISHER,
+    }, breadcrumbs([{ name: 'Home', path: '/' }, { name: 'Uptime Calculator', path: '/tools/uptime-calculator/' }])],
     styleTag,
   })
   const body = `
@@ -374,7 +442,7 @@ function notFoundPage() {
   const head = headTags({
     title: 'Page not found · WebWatch',
     description: 'This page does not exist on WebWatch.',
-    canonical: `${SITE}/404`,
+    noindex: true,
     styleTag,
   })
   const body = `
@@ -396,13 +464,15 @@ function sitemap() {
   const urls = [
     { loc: '/', priority: '1.0' },
     { loc: '/guides/', priority: '0.8' },
-    ...GUIDES.map((g) => ({ loc: `/guides/${g.slug}/`, priority: '0.7' })),
+    ...GUIDES.map((g) => ({ loc: `/guides/${g.slug}/`, priority: '0.7', lastmod: g.dateModified || g.datePublished })),
     { loc: '/tools/website-down-checker/', priority: '0.8' },
     { loc: '/tools/uptime-calculator/', priority: '0.8' },
     { loc: '/privacy', priority: '0.3' },
     { loc: '/terms', priority: '0.3' },
   ]
-  const body = urls.map((u) => `  <url><loc>${SITE}${u.loc}</loc><lastmod>${TODAY}</lastmod><priority>${u.priority}</priority></url>`).join('\n')
+  const latestGuide = GUIDES.map((g) => g.dateModified || g.datePublished).sort().at(-1)
+  for (const u of urls) if (!u.lastmod && (u.loc === '/guides/')) u.lastmod = latestGuide
+  const body = urls.map((u) => `  <url><loc>${SITE}${u.loc}</loc>${u.lastmod ? `<lastmod>${u.lastmod}</lastmod>` : ''}<priority>${u.priority}</priority></url>`).join('\n')
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`
 }
 

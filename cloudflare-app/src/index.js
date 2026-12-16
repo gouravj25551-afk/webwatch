@@ -824,7 +824,18 @@ export default {
   async fetch(request, env) {
     const headers = cors(request, env); if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
     const url = new URL(request.url);
-    const rawResponse = !url.pathname.startsWith('/api/') && url.pathname !== '/health' ? await env.ASSETS.fetch(request) : await api(request, env);
+    const isPage = !url.pathname.startsWith('/api/') && url.pathname !== '/health';
+    // One indexable origin: send plain-HTTP page requests to HTTPS permanently.
+    if (isPage && url.protocol === 'http:' && url.hostname === 'webwatch.site' && ['GET', 'HEAD'].includes(request.method)) {
+      url.protocol = 'https:';
+      return Response.redirect(url.toString(), 301);
+    }
+    let rawResponse = isPage ? await env.ASSETS.fetch(request) : await api(request, env);
+    // Static assets answer /guides/x with a temporary 307 to /guides/x/; make that permanent so search engines consolidate on the slash URL.
+    if (isPage && rawResponse.status === 307 && ['GET', 'HEAD'].includes(request.method)) {
+      const location = rawResponse.headers.get('location');
+      if (location) rawResponse = new Response(null, { status: 301, headers: { location } });
+    }
     const response = new Response(rawResponse.body, rawResponse);
     Object.entries(headers).forEach(([key, value]) => response.headers.set(key, value));
     response.headers.set('x-content-type-options', 'nosniff');
