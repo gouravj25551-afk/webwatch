@@ -385,10 +385,61 @@ export const GUIDES = [
 <p>If the server looks healthy, the firewall looks fine, and DNS is correct, the problem may be network-level between your host and Cloudflare. Your hosting provider's status page or support team can tell you if there's a known routing or network issue on their end.</p>
 
 <h2>522 vs. other 5xx errors</h2>
-<p>Cloudflare has several similar-looking error codes that mean different things — 521, 523, and 524 are related but distinct from 522, and mixing them up can send you down the wrong troubleshooting path. See our <a href="/guides/5xx-server-errors-explained/">guide to 5xx server errors</a> for how to tell them apart.</p>
+<p>Cloudflare has several similar-looking error codes that mean different things — 521, 523, and 524 are related but distinct from 522, and mixing them up can send you down the wrong troubleshooting path. Our <a href="/guides/cloudflare-error-524-a-timeout-occurred/">guide to Cloudflare error 524</a> has a side-by-side comparison of 521, 522, 523, and 524, and the <a href="/guides/5xx-server-errors-explained/">guide to 5xx server errors</a> covers the standard 500, 502, 503, and 504 codes.</p>
 
 <h2>Keeping ahead of it</h2>
 <p>A 522 that only lasts a few seconds is easy to miss if you're not watching for it, but one that lasts minutes or hours means real visitors are hitting an error page. Monitoring your site from the outside — the way a visitor or Cloudflare would see it — means you find out within minutes instead of waiting for a customer to tell you.</p>
+`,
+  },
+  {
+    slug: 'cloudflare-error-524-a-timeout-occurred',
+    title: 'Cloudflare Error 524: A Timeout Occurred — Causes and Fixes',
+    description: 'Cloudflare 524 means your server accepted the connection but took longer than 100 seconds to respond. Here\'s what causes it and how to fix it.',
+    datePublished: '2026-12-16',
+    readingTime: '5 min read',
+    html: `
+<p>A Cloudflare 524 error ("A timeout occurred") means Cloudflare successfully connected to your origin server, sent the request, and then waited — but your server didn't send back an HTTP response within Cloudflare's timeout, which is 100 seconds by default. Cloudflare stops waiting and shows the visitor a 524 page instead.</p>
+
+<p>The important part is that the connection worked. Your server is up and reachable; it's just too slow to answer this particular request. That makes a 524 a performance problem rather than an outage in the usual sense, and the fix is usually on your server, not in Cloudflare's settings.</p>
+
+<h2>What causes a 524</h2>
+
+<ul>
+<li><strong>A long-running request.</strong> The most common cause: a page or API endpoint that does heavy work before responding — generating a large report or export, processing an upload, running a big import, or calling a slow third-party API and waiting for it.</li>
+<li><strong>Slow database queries.</strong> A query that's missing an index, scanning a huge table, or waiting on a lock can hold the response for well over a minute, especially as your data grows.</li>
+<li><strong>An overloaded server.</strong> If every worker process or thread is busy, new requests queue up. The connection is accepted, but the request isn't processed until a worker frees up, and by then the 100 seconds may be gone.</li>
+<li><strong>A stuck or deadlocked process.</strong> Application code that hangs — waiting forever on a network call with no timeout of its own, for example — will run until Cloudflare gives up.</li>
+</ul>
+
+<h2>How to fix it</h2>
+
+<h3>1. Find which requests are timing out</h3>
+<p>A 524 almost always affects specific URLs, not the whole site. Check your web server or application logs for requests that took close to (or more than) 100 seconds, or that never logged a response at all. If only one endpoint is affected — say, an export or an admin report — you know exactly where to look. If every page is slow, the problem is server-wide load rather than one piece of code.</p>
+
+<h3>2. Move long-running work out of the request</h3>
+<p>If a request legitimately needs minutes of work, don't make the visitor's browser wait for it. Return a response right away (for example, "your export is being prepared"), do the work in a background job or queue, and let the user check back, refresh, or get an email when it's done. This is the most reliable fix, because it removes the long wait entirely instead of trying to stretch the timeout.</p>
+
+<h3>3. Speed up slow queries and code paths</h3>
+<p>Profile the slow request. Add missing database indexes, paginate large result sets instead of loading everything at once, cache expensive results, and set your own timeouts on outbound calls to third-party APIs so one slow dependency can't hold your response hostage.</p>
+
+<h3>4. Check server capacity</h3>
+<p>If 524s appear during traffic spikes and every page is slow, look at CPU, memory, and how many worker processes or threads your web server or app server allows. Requests waiting in a queue behind busy workers can time out even if each request on its own is fast.</p>
+
+<h3>5. Route genuinely long requests around the proxy</h3>
+<p>If you have an endpoint that truly must hold a connection open for more than 100 seconds and can't be made asynchronous, one option is to serve it from a separate hostname set to "DNS only" (grey cloud) in Cloudflare, so requests go straight to your server without Cloudflare's proxy timeout. The trade-off is that traffic to that hostname loses Cloudflare's caching and protection. On Enterprise plans, Cloudflare also allows the proxy read timeout to be raised — but for most sites, making the work faster or asynchronous is the better fix.</p>
+
+<h2>524 vs. 521, 522, and 523</h2>
+<p>These Cloudflare errors look alike but point at different stages of the connection, so it's worth knowing which one you're seeing:</p>
+<ul>
+<li><strong>521 — Web server is down.</strong> Your origin actively refused the connection. Usually the web server isn't running, or a firewall is rejecting Cloudflare.</li>
+<li><strong>522 — Connection timed out.</strong> Cloudflare couldn't establish a connection to your origin in time at all. See our <a href="/guides/cloudflare-error-522-connection-timed-out/">guide to Cloudflare error 522</a>.</li>
+<li><strong>523 — Origin is unreachable.</strong> Cloudflare couldn't find a route to your origin, often because of a DNS record pointing to the wrong or an outdated IP address.</li>
+<li><strong>524 — A timeout occurred.</strong> The connection worked, but your server didn't respond within 100 seconds.</li>
+</ul>
+<p>In short: 521, 522, and 523 mean Cloudflare couldn't talk to your server properly; 524 means it could, and your server was too slow. For the standard 500, 502, 503, and 504 codes, see our <a href="/guides/5xx-server-errors-explained/">guide to 5xx server errors</a>.</p>
+
+<h2>Catching slowness before it becomes a 524</h2>
+<p>By the time visitors see a 524, a request has already been stuck for over a minute and a half. Watching your response times is a better early warning. WebWatch checks your URL every 5, 10, or 15 minutes and treats a check as failed if the site doesn't respond within 5 seconds, retrying before it marks the site down — so a page that's drifting toward a 524 shows up as a timeout alert long before Cloudflare's 100-second limit, and the alert email tells you the request timed out rather than just that the site is down. To learn more about what counts as slow, see <a href="/guides/why-is-my-website-slow/">why is my website slow?</a>, and to check a site right now, use the <a href="/tools/website-down-checker/">website down checker</a>.</p>
 `,
   },
 ]
